@@ -147,7 +147,7 @@ tests/             unittest suite (unit + demo end-to-end + Blender)
 | CPU animation (parallax, walk cycles, blink, lip movement, particles, camera) | Implemented and tested. |
 | Blender backend | Implemented; tested where Blender is installed (skipped in CI). |
 | OpenToonz | Package export implemented; render pending an OpenToonz install. |
-| Kokoro TTS character voices | Implemented with distinct persistent girl/boy/woman/man/elder/monster/villain/ghost/animal/narrator voices; Piper/espeak remain fallbacks. Live Kokoro audio is verified in the first Actions run. |
+| Kokoro TTS character voices | Implemented with distinct persistent girl/boy/woman/man/elder/monster/villain/ghost/animal/narrator voices; Piper/espeak remain fallbacks. Voice cleanup uses Kokoro native speed only (no harsh pitch shifting), 48 kHz resampling, compression, music ducking and limiting to prevent cracking/clipping. |
 | 10-12 episode story arcs | Implemented; finale resolves the arc and the next run starts a new series. |
 | Piper TTS | Emergency fallback only; tested path is espeak-ng/silence until Piper + a voice model are installed. |
 | Music/SFX synthesis, mixing, subtitles, FFmpeg assembly | Implemented and tested. |

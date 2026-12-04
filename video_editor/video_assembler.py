@@ -14,7 +14,7 @@ def concat_videos(scene_videos: list[str], out_path: str | Path) -> Path:
                          encoding="utf-8")
     run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(list_file),
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "24",
-                "-c:a", "aac", "-b:a", "160k", str(out_path)])
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(out_path)])
     return out_path
 
 
@@ -43,7 +43,8 @@ def assemble_episode(scene_videos: list[str], scene_audios: list[str],
     try:
         run_ffmpeg(["-i", str(tmp_video), "-i", str(tmp_audio)] + vf +
                    ["-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "160k", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                    "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,alimiter=limit=0.89",
                     "-shortest", str(out_path)])
     except Exception:
         if not burned:
@@ -52,7 +53,8 @@ def assemble_episode(scene_videos: list[str], scene_audios: list[str],
         burned = False
         run_ffmpeg(["-i", str(tmp_video), "-i", str(tmp_audio),
                     "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                    "-c:a", "aac", "-b:a", "160k", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                    "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,alimiter=limit=0.89",
                     "-shortest", str(out_path)])
     info = video_info(str(out_path))
     info["subtitles_burned"] = burned

@@ -4,8 +4,9 @@ Kokoro-82M (via kokoro-onnx) is the production voice route. It gives each
 character a distinct, persistent voice (girl, boy, woman, man, elder,
 monster, villain, ghost, animal, narrator). Piper/espeak-ng are emergency
 fallbacks only; silence is a last resort and is always reported honestly.
-All outputs are normalized to mono 22050 Hz WAV so scene concatenation and
-lip-sync timelines stay consistent.
+All outputs are normalized to mono 48000 Hz WAV with gentle cleanup
+(high-pass, low-pass, compression and limiting) so scene concatenation and
+lip-sync timelines stay consistent without harsh pitch processing.
 """
 from __future__ import annotations
 
@@ -16,19 +17,14 @@ import subprocess
 import wave
 from pathlib import Path
 
-SAMPLE_RATE = 22050
+SAMPLE_RATE = 48000
 KOKORO_MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx"
 KOKORO_VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin"
 
 EMOTION_SPEED = {
-    "neutral": 1.0, "happy": 1.05, "warm": 0.98, "sad": 0.9,
-    "angry": 1.06, "scared": 1.1, "surprised": 1.07, "excited": 1.1,
-    "determined": 1.03, "curious": 1.0, "calm": 0.96,
-}
-EMOTION_PITCH = {
-    "neutral": 1.0, "happy": 1.04, "warm": 1.0, "sad": 0.96,
-    "angry": 0.97, "scared": 1.08, "surprised": 1.09, "excited": 1.07,
-    "determined": 1.0, "curious": 1.03, "calm": 0.99,
+    "neutral": 1.0, "happy": 1.03, "warm": 0.99, "sad": 0.94,
+    "angry": 1.03, "scared": 1.05, "surprised": 1.04, "excited": 1.05,
+    "determined": 1.02, "curious": 1.0, "calm": 0.97,
 }
 
 
@@ -53,14 +49,33 @@ def wav_duration(path: str | Path) -> float:
         return w.getnframes() / float(w.getframerate())
 
 
+def _normalize_wav_file(path: Path) -> Path:
+    with wave.open(str(path), "rb") as w:
+        ok = (w.getnchannels() == 1 and w.getsampwidth() == 2
+              and w.getframerate() == SAMPLE_RATE)
+    if ok:
+        return path
+    normalized = path.with_suffix(".norm.wav")
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(path),
+                        "-af", f"aresample={SAMPLE_RATE},alimiter=limit=0.89",
+                        "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le",
+                        str(normalized)], capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError(f"ffmpeg wav normalization failed: {r.stderr[-500:]}")
+    return normalized
+
+
 def concat_wavs(paths: list[str | Path], out: str | Path, pause_seconds: float = 0.25) -> Path:
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     frames = b""
     pause = b"\x00\x00" * int(SAMPLE_RATE * pause_seconds)
     for i, p in enumerate(paths):
-        with wave.open(str(p), "rb") as w:
+        normalized = _normalize_wav_file(Path(p))
+        with wave.open(str(normalized), "rb") as w:
             frames += w.readframes(w.getnframes())
+        if normalized != Path(p):
+            normalized.unlink(missing_ok=True)
         if i < len(paths) - 1:
             frames += pause
     with wave.open(str(out), "wb") as w:
@@ -128,21 +143,22 @@ class TTSEngine:
         return self._kokoro
 
     def _ffmpeg_convert(self, raw: Path, out: Path, voice: dict, emotion: str) -> None:
-        pitch = float(voice.get("pitch_factor", 1.0)) * EMOTION_PITCH.get(emotion, 1.0)
-        pitch = max(0.72, min(1.38, pitch))
+        # Kokoro sounds best with native speed only. FFmpeg pitch shifting made
+        # earlier samples harsh/crackly, so character identity comes from the
+        # distinct Kokoro voices; this chain only cleans and limits the audio.
         effect = str(voice.get("effect") or "none")
-        filters = []
-        if abs(pitch - 1.0) > 0.01:
-            filters.append(f"asetrate={SAMPLE_RATE}*{pitch:.4f},aresample={SAMPLE_RATE},atempo={1.0/pitch:.4f}")
+        filters = [f"aresample={SAMPLE_RATE}", "highpass=f=70", "lowpass=f=12500"]
         if effect == "monster":
-            filters.append("lowpass=f=3200,aecho=0.6:0.45:45:0.22,volume=1.08")
+            filters.append("lowpass=f=3600,aecho=0.5:0.35:35:0.12")
         elif effect == "villain":
-            filters.append("lowpass=f=4200,volume=1.05")
+            filters.append("lowpass=f=5200")
         elif effect == "ghost":
-            filters.append("highpass=f=180,aecho=0.7:0.55:90:0.3,volume=0.95")
+            filters.append("highpass=f=160,aecho=0.6:0.45:70:0.18")
         elif effect == "animal":
-            filters.append("highpass=f=240,volume=1.02")
-        filters.append(f"aresample={SAMPLE_RATE}")
+            filters.append("highpass=f=160")
+        filters.append("acompressor=threshold=-18dB:ratio=3:attack=5:release=90:makeup=1.2")
+        filters.append("loudnorm=I=-18:TP=-2:LRA=11")
+        filters.append("alimiter=limit=0.89")
         cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(raw),
                "-af", ",".join(filters), "-ac", "1", "-ar", str(SAMPLE_RATE),
                "-c:a", "pcm_s16le", str(out)]
@@ -156,8 +172,8 @@ class TTSEngine:
         kokoro = self._kokoro_instance()
         kokoro_voice = str(voice.get("kokoro_voice") or "af_heart")
         lang = str(voice.get("kokoro_lang") or ("en-gb" if kokoro_voice.startswith(("bf_", "bm_")) else "en-us"))
-        speed = float(voice.get("kokoro_speed", 1.0)) * EMOTION_SPEED.get(emotion, 1.0)
-        speed = max(0.72, min(1.25, speed))
+        speed = 0.94 * float(voice.get("kokoro_speed", 1.0)) * EMOTION_SPEED.get(emotion, 1.0)
+        speed = max(0.8, min(1.06, speed))
         try:
             samples, sample_rate = kokoro.create(text, voice=kokoro_voice, speed=speed, lang=lang)
         except Exception:

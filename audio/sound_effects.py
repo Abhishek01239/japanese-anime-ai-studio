@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-SR = 22050
+SR = 48000
 
 
 def _write(path, samples: np.ndarray):
