@@ -26,10 +26,10 @@ EMOTION_SPEED = {
     "angry": 1.03, "scared": 1.05, "surprised": 1.04, "excited": 1.05,
     "determined": 1.02, "curious": 1.0, "calm": 0.97,
 }
-KOKORO_BASE_SPEED = 1.04
-KOKORO_MIN_SPEED = 0.88
-KOKORO_MAX_SPEED = 1.15
-AUDIO_PIPELINE_VERSION = "kokoro-clean-v3-fast"
+KOKORO_BASE_SPEED = 1.1
+KOKORO_MIN_SPEED = 0.9
+KOKORO_MAX_SPEED = 1.18
+AUDIO_PIPELINE_VERSION = "kokoro-normal-v4-fast"
 
 
 def kokoro_speed(voice: dict, emotion: str = "neutral") -> float:
@@ -156,17 +156,18 @@ class TTSEngine:
         # earlier samples harsh/crackly, so character identity comes from the
         # distinct Kokoro voices; this chain only cleans and limits the audio.
         effect = str(voice.get("effect") or "none")
-        filters = [f"aresample={SAMPLE_RATE}", "highpass=f=70", "lowpass=f=12500"]
+        # Normal Kokoro voices sound best with almost no processing: resample,
+        # remove only sub-bass rumble, and limit peaks. Heavy compression or
+        # per-line loudnorm made short lines sound unnatural.
+        filters = [f"aresample={SAMPLE_RATE}", "highpass=f=60"]
         if effect == "monster":
-            filters.append("lowpass=f=3600,aecho=0.5:0.35:35:0.12")
+            filters.append("lowpass=f=4200,aecho=0.5:0.3:30:0.08")
         elif effect == "villain":
-            filters.append("lowpass=f=5200")
+            filters.append("lowpass=f=6000")
         elif effect == "ghost":
-            filters.append("highpass=f=160,aecho=0.6:0.45:70:0.18")
+            filters.append("aecho=0.6:0.4:60:0.12")
         elif effect == "animal":
-            filters.append("highpass=f=160")
-        filters.append("acompressor=threshold=-18dB:ratio=3:attack=5:release=90:makeup=1.2")
-        filters.append("loudnorm=I=-18:TP=-2:LRA=11")
+            filters.append("highpass=f=140")
         filters.append("alimiter=limit=0.89")
         cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(raw),
                "-af", ",".join(filters), "-ac", "1", "-ar", str(SAMPLE_RATE),

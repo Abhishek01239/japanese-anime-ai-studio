@@ -44,7 +44,7 @@ def assemble_episode(scene_videos: list[str], scene_audios: list[str],
         run_ffmpeg(["-i", str(tmp_video), "-i", str(tmp_audio)] + vf +
                    ["-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                    "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,alimiter=limit=0.89",
+                    "-af", "alimiter=limit=0.89",
                     "-shortest", str(out_path)])
     except Exception:
         if not burned:
@@ -54,7 +54,7 @@ def assemble_episode(scene_videos: list[str], scene_audios: list[str],
         run_ffmpeg(["-i", str(tmp_video), "-i", str(tmp_audio),
                     "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p",
                     "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                    "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,alimiter=limit=0.89",
+                    "-af", "alimiter=limit=0.89",
                     "-shortest", str(out_path)])
     info = video_info(str(out_path))
     info["subtitles_burned"] = burned

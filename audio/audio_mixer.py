@@ -11,11 +11,7 @@ from pathlib import Path
 from video_editor.ffmpeg_engine import duration_seconds, run_ffmpeg
 
 SAMPLE_RATE = 48000
-DIALOGUE_CLEANUP = (
-    f"aresample={SAMPLE_RATE},highpass=f=70,lowpass=f=12500,"
-    "acompressor=threshold=-18dB:ratio=3:attack=5:release=90:makeup=1.2,"
-    "alimiter=limit=0.89"
-)
+DIALOGUE_CLEANUP = f"aresample={SAMPLE_RATE},highpass=f=60,alimiter=limit=0.89"
 MASTER_CHAIN = "loudnorm=I=-16:TP=-1.5:LRA=11,alimiter=limit=0.89"
 
 

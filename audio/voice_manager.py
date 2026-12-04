@@ -18,10 +18,10 @@ PIPER_MALE = ["en_US-joe-medium", "en_US-ryan-high", "en_GB-northern_english_mal
 
 KOKORO_VOICES = {
     "narrator": ["af_heart"],
-    "girl": ["af_bella", "af_sky", "af_nicole"],
-    "boy": ["am_puck", "am_liam", "am_echo"],
-    "woman": ["af_sarah", "bf_emma", "bf_isabella"],
-    "man": ["am_michael", "am_adam", "bm_daniel"],
+    "girl": ["af_bella"],
+    "boy": ["am_puck"],
+    "woman": ["bf_emma"],
+    "man": ["am_michael"],
     "elder_female": ["af_kore", "af_aoede", "bf_alice"],
     "elder_male": ["bm_george", "bm_fable"],
     "monster": ["am_fenrir"],
@@ -31,17 +31,17 @@ KOKORO_VOICES = {
 }
 
 ROLE_TUNING = {
-    "narrator": {"speed": 0.96, "pitch_factor": 1.0, "effect": "none", "espeak": "en+f3", "pitch": 50},
-    "girl": {"speed": 1.04, "pitch_factor": 1.06, "effect": "none", "espeak": "en+f4", "pitch": 72},
-    "boy": {"speed": 1.05, "pitch_factor": 1.05, "effect": "none", "espeak": "en+m4", "pitch": 62},
+    "narrator": {"speed": 1.0, "pitch_factor": 1.0, "effect": "none", "espeak": "en+f3", "pitch": 50},
+    "girl": {"speed": 1.0, "pitch_factor": 1.0, "effect": "none", "espeak": "en+f4", "pitch": 72},
+    "boy": {"speed": 1.0, "pitch_factor": 1.0, "effect": "none", "espeak": "en+m4", "pitch": 62},
     "woman": {"speed": 1.0, "pitch_factor": 1.0, "effect": "none", "espeak": "en+f3", "pitch": 58},
-    "man": {"speed": 0.98, "pitch_factor": 0.97, "effect": "none", "espeak": "en+m3", "pitch": 38},
-    "elder_female": {"speed": 0.9, "pitch_factor": 0.97, "effect": "none", "espeak": "en+f2", "pitch": 52},
-    "elder_male": {"speed": 0.9, "pitch_factor": 0.94, "effect": "none", "espeak": "en+m2", "pitch": 34},
-    "monster": {"speed": 0.88, "pitch_factor": 0.82, "effect": "monster", "espeak": "en+m1", "pitch": 18},
-    "villain": {"speed": 0.92, "pitch_factor": 0.9, "effect": "villain", "espeak": "en+m1", "pitch": 24},
-    "ghost": {"speed": 0.9, "pitch_factor": 1.02, "effect": "ghost", "espeak": "en+f2", "pitch": 55},
-    "animal": {"speed": 1.1, "pitch_factor": 1.14, "effect": "animal", "espeak": "en+f4", "pitch": 80},
+    "man": {"speed": 1.0, "pitch_factor": 1.0, "effect": "none", "espeak": "en+m3", "pitch": 38},
+    "elder_female": {"speed": 0.92, "pitch_factor": 1.0, "effect": "none", "espeak": "en+f2", "pitch": 52},
+    "elder_male": {"speed": 0.92, "pitch_factor": 1.0, "effect": "none", "espeak": "en+m2", "pitch": 34},
+    "monster": {"speed": 0.9, "pitch_factor": 1.0, "effect": "monster", "espeak": "en+m1", "pitch": 18},
+    "villain": {"speed": 0.94, "pitch_factor": 1.0, "effect": "villain", "espeak": "en+m1", "pitch": 24},
+    "ghost": {"speed": 0.94, "pitch_factor": 1.0, "effect": "ghost", "espeak": "en+f2", "pitch": 55},
+    "animal": {"speed": 1.05, "pitch_factor": 1.0, "effect": "animal", "espeak": "en+f4", "pitch": 80},
 }
 
 

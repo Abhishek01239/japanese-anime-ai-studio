@@ -32,11 +32,11 @@ class TestAudioQuality(unittest.TestCase):
         monster = assign_voice({"name": "Oni", "slug": "oni", "age": 200,
                                 "gender_presentation": "male", "personality": "monster",
                                 "appearance": {}})
-        self.assertAlmostEqual(kokoro_speed(narrator, "neutral"), 0.9984, places=3)
+        self.assertAlmostEqual(kokoro_speed(narrator, "neutral"), 1.1, places=3)
         self.assertGreater(kokoro_speed(girl, "excited"), 1.1)
-        self.assertLessEqual(kokoro_speed(girl, "excited"), 1.15)
+        self.assertLessEqual(kokoro_speed(girl, "excited"), 1.18)
         self.assertLess(kokoro_speed(monster, "neutral"), 1.0)
-        self.assertEqual(load_settings().audio_pipeline_version, "kokoro-clean-v3-fast")
+        self.assertEqual(load_settings().audio_pipeline_version, "kokoro-normal-v4-fast")
 
     def test_kokoro_conversion_has_no_pitch_shift_and_outputs_48k(self):
         tts = TTSEngine(provider="silence")
