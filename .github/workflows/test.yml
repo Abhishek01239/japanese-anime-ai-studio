@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install system tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt pyyaml
+      - name: Compile all modules
+        run: python -m compileall -q engine story characters image_generation animation audio video_editor database config tests scripts main.py
+      - name: Validate workflow YAML
+        run: |
+          python - <<'PY'
+          import glob, yaml
+          for f in glob.glob(".github/workflows/*.yml"):
+              yaml.safe_load(open(f))
+              print("ok", f)
+          PY
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Service status (informational)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python scripts/check_services.py
+      - name: Demo episode smoke test
+        run: |
+          python main.py --demo --width 320 --height 180 --fps 12 --episode-key ci-demo
+          ffprobe -v error -show_entries format=duration -of csv=p=0 data/production/ci-demo/output/ci-demo.mp4
