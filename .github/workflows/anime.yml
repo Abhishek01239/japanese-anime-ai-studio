@@ -1,0 +1,102 @@
+name: Anime Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      genre:
+        description: Anime genre
+        type: choice
+        options: [action, adventure, fantasy, romance, mystery, horror, science_fiction, slice_of_life, supernatural]
+        default: adventure
+      demo:
+        description: Demo mode (no API keys needed)
+        type: boolean
+        default: false
+      comfyui_cpu:
+        description: Run ComfyUI on CPU inside this job (very slow, resumable)
+        type: boolean
+        default: true
+      episode_key:
+        description: Episode key (blank = auto)
+        type: string
+        default: ""
+  schedule:
+    - cron: "0 3 * * 1"  # weekly, Monday 03:00 UTC
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: anime-production
+  cancel-in-progress: false
+
+jobs:
+  produce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install system tools (CPU only; no GPU on this runner)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Free disk space for ComfyUI models
+        if: ${{ inputs.comfyui_cpu != 'false' }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h . | tail -1
+      - name: Cache ComfyUI checkpoint
+        if: ${{ inputs.comfyui_cpu != 'false' }}
+        uses: actions/cache@v4
+        with:
+          path: ComfyUI/models/checkpoints
+          key: comfyui-checkpoint-animagine-xl-3.1-v1
+      - name: Cache generated character and background assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/production/characters
+            data/production/*/backgrounds
+            data/production/*/checkpoint.json
+          key: anime-assets-${{ github.run_id }}
+          restore-keys: |
+            anime-assets-
+      - name: Start ComfyUI in CPU mode
+        if: ${{ inputs.comfyui_cpu != 'false' }}
+        run: bash scripts/setup_comfyui_cpu.sh
+      - name: Check services (honest status, no fabricated success)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          COMFYUI_URL: ${{ inputs.comfyui_cpu != 'false' && 'http://127.0.0.1:8188' || secrets.COMFYUI_URL }}
+          COMFYUI_MODE: ${{ inputs.comfyui_cpu != 'false' && 'cpu_actions' || 'external' }}
+        run: python scripts/check_services.py
+      - name: Produce episode
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          COMFYUI_URL: ${{ inputs.comfyui_cpu != 'false' && 'http://127.0.0.1:8188' || secrets.COMFYUI_URL }}
+          COMFYUI_MODE: ${{ inputs.comfyui_cpu != 'false' && 'cpu_actions' || 'external' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANIME_GENRE: ${{ inputs.genre }}
+        run: |
+          ARGS=""
+          if [ "${{ inputs.demo }}" = "true" ]; then ARGS="$ARGS --demo"; fi
+          if [ -n "${{ inputs.episode_key }}" ]; then ARGS="$ARGS --episode-key ${{ inputs.episode_key }}"; fi
+          python main.py $ARGS
+      - name: Upload final video and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: anime-episode
+          path: |
+            data/production/*/output/*.mp4
+            data/production/*/production.log
+            ComfyUI/comfyui.log
+          if-no-files-found: ignore
