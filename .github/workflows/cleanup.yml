@@ -1,0 +1,22 @@
+name: Cleanup Temporary Files
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 0"  # weekly, Sunday 04:00 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Remove temporary render chunks only
+        run: |
+          python engine/cleanup.py data/production
+          echo "Permanent assets (character references, completed episodes, Supabase storage) are never deleted by cleanup."
