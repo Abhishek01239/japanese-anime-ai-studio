@@ -26,6 +26,15 @@ EMOTION_SPEED = {
     "angry": 1.03, "scared": 1.05, "surprised": 1.04, "excited": 1.05,
     "determined": 1.02, "curious": 1.0, "calm": 0.97,
 }
+KOKORO_BASE_SPEED = 1.04
+KOKORO_MIN_SPEED = 0.88
+KOKORO_MAX_SPEED = 1.15
+AUDIO_PIPELINE_VERSION = "kokoro-clean-v3-fast"
+
+
+def kokoro_speed(voice: dict, emotion: str = "neutral") -> float:
+    speed = KOKORO_BASE_SPEED * float(voice.get("kokoro_speed", 1.0)) * EMOTION_SPEED.get(emotion, 1.0)
+    return max(KOKORO_MIN_SPEED, min(KOKORO_MAX_SPEED, speed))
 
 
 def estimate_duration(text: str) -> float:
@@ -172,8 +181,7 @@ class TTSEngine:
         kokoro = self._kokoro_instance()
         kokoro_voice = str(voice.get("kokoro_voice") or "af_heart")
         lang = str(voice.get("kokoro_lang") or ("en-gb" if kokoro_voice.startswith(("bf_", "bm_")) else "en-us"))
-        speed = 0.94 * float(voice.get("kokoro_speed", 1.0)) * EMOTION_SPEED.get(emotion, 1.0)
-        speed = max(0.8, min(1.06, speed))
+        speed = kokoro_speed(voice, emotion)
         try:
             samples, sample_rate = kokoro.create(text, voice=kokoro_voice, speed=speed, lang=lang)
         except Exception:

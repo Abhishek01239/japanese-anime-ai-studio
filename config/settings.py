@@ -72,6 +72,7 @@ class Settings:
     piper_voice_dir: str = "models/piper"
     tts_provider: str = "kokoro"  # kokoro | piper | espeak-ng | silence
     kokoro_model_dir: str = "models/kokoro"
+    audio_pipeline_version: str = "kokoro-clean-v3-fast"
     series_min_episodes: int = 10
     series_max_episodes: int = 12
     youtube_privacy: str = "private"  # private | unlisted | public

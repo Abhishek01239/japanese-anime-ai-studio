@@ -290,8 +290,9 @@ class Orchestrator:
                     encoding="utf-8")
                 return synth
 
-            _, skipped = self.tasks.run(task_key("audio", f"{self.episode_key}-{n}"),
-                                        make, outputs=[str(out_wav), str(timeline_path)])
+            _, skipped = self.tasks.run(
+                task_key("audio", f"{self.episode_key}-{n}-{self.s.audio_pipeline_version}"),
+                make, outputs=[str(out_wav), str(timeline_path)])
             data = json.loads(timeline_path.read_text(encoding="utf-8"))
             audio[n] = {"wav": str(out_wav), "timeline": data["timeline"],
                         "duration": data["duration"]}
@@ -329,8 +330,9 @@ class Orchestrator:
                                              on_chunk=on_chunk,
                                              should_stop=self.should_stop)
 
-            _, skipped = self.tasks.run(task_key("animation", f"{self.episode_key}-{n}"),
-                                        make, outputs=[str(out)])
+            _, skipped = self.tasks.run(
+                task_key("animation", f"{self.episode_key}-{n}-{self.s.audio_pipeline_version}-{audio[n]['duration']:.3f}"),
+                make, outputs=[str(out)])
             self.cp.mark_scene(n, True)
             videos.append(str(out))
             self.log(f"animation scene {n}: done" + (" [reused]" if skipped else ""))
@@ -355,8 +357,9 @@ class Orchestrator:
                                     str(subs), out, fps=self.s.fps)
             return info
 
-        info, skipped = self.tasks.run(task_key("assembly", self.episode_key),
-                                       make, outputs=[str(out)])
+        info, skipped = self.tasks.run(
+            task_key("assembly", f"{self.episode_key}-{self.s.audio_pipeline_version}"),
+            make, outputs=[str(out)])
         if skipped:
             from video_editor.ffmpeg_engine import video_info
             info = video_info(str(out))

@@ -9,7 +9,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from audio.audio_mixer import mix_scene_audio
-from audio.tts_engine import SAMPLE_RATE, TTSEngine, write_silence
+from audio.tts_engine import SAMPLE_RATE, TTSEngine, kokoro_speed, write_silence
+from config.settings import load_settings
 from audio.voice_manager import assign_voice
 
 
@@ -23,6 +24,20 @@ def max_volume_db(path: Path) -> float:
 
 
 class TestAudioQuality(unittest.TestCase):
+    def test_kokoro_speed_is_a_little_faster_but_capped(self):
+        narrator = assign_voice({"name": "Narrator", "slug": "narrator", "age": 0,
+                                 "gender_presentation": "", "appearance": {}})
+        girl = assign_voice({"name": "Yuna", "slug": "yuna", "age": 14,
+                             "gender_presentation": "female", "appearance": {}})
+        monster = assign_voice({"name": "Oni", "slug": "oni", "age": 200,
+                                "gender_presentation": "male", "personality": "monster",
+                                "appearance": {}})
+        self.assertAlmostEqual(kokoro_speed(narrator, "neutral"), 0.9984, places=3)
+        self.assertGreater(kokoro_speed(girl, "excited"), 1.1)
+        self.assertLessEqual(kokoro_speed(girl, "excited"), 1.15)
+        self.assertLess(kokoro_speed(monster, "neutral"), 1.0)
+        self.assertEqual(load_settings().audio_pipeline_version, "kokoro-clean-v3-fast")
+
     def test_kokoro_conversion_has_no_pitch_shift_and_outputs_48k(self):
         tts = TTSEngine(provider="silence")
         voice = assign_voice({"name": "Yuna", "slug": "yuna", "age": 14,
