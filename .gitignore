@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+data/production/
+data/storage/
+models/
+*.mp4
+*.wav
+*.png
+!docs/*.png

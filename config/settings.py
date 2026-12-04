@@ -1,0 +1,133 @@
+"""Production settings: JSON config file + environment overrides.
+
+Secrets are read from the environment only (GitHub Secrets in CI).
+Nothing secret is ever written to disk or logs by this module.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass, field, asdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG_PATH = ROOT / "config" / "production_config.json"
+
+GENRES = ["action", "adventure", "fantasy", "romance", "mystery",
+          "horror", "science_fiction", "slice_of_life", "supernatural"]
+
+
+def detect_gpu() -> bool:
+    """True only when a real NVIDIA GPU answers. Never assume GPU access."""
+    if not shutil.which("nvidia-smi"):
+        return False
+    try:
+        r = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=10)
+        return r.returncode == 0 and "GPU" in r.stdout
+    except Exception:
+        return False
+
+
+@dataclass
+class Settings:
+    genre: str = "adventure"
+    visual_style: str = ("Japanese anime, clean bold outlines, large expressive eyes "
+                         "with detailed irises, cel shading, vibrant colours")
+    episode_duration_seconds: int = 180
+    width: int = 1920
+    height: int = 1080
+    fps: int = 24
+    num_scenes: int = 6
+    production_frequency: str = "weekly"
+    character_generation_quality: str = "high"   # low | medium | high
+    image_model: str = "animagine-xl-3.1.safetensors"
+    animation_complexity: str = "medium"         # low | medium | high
+    animation_backend: str = "cpu"               # cpu | blender | opentoonz
+    voice_language: str = "en"
+    music_volume: float = 0.18
+    dialogue_volume: float = 1.0
+    sfx_volume: float = 0.5
+    render_quality: str = "high"
+    max_retries: int = 3
+    checkpoint_interval_seconds: int = 120
+    gpu_available: bool = False
+    auto_publish: bool = False
+    demo_mode: bool = False
+    # Hard safety threshold: stop and checkpoint well before the 6h Actions limit.
+    runtime_limit_seconds: int = 5 * 3600 + 30 * 60
+    max_resume_dispatches: int = 10
+    groq_model: str = "llama-3.3-70b-versatile"
+    comfyui_url: str = "http://127.0.0.1:8188"
+    # external = call a GPU ComfyUI server; cpu_actions = ComfyUI runs with
+    # --cpu inside the GitHub Actions job (very slow, user-approved);
+    # off = never call ComfyUI (procedural fallback only).
+    comfyui_mode: str = "external"
+    comfyui_steps: int = 28
+    comfyui_width: int = 832
+    comfyui_height: int = 1216
+    comfyui_timeout_seconds: int = 3600
+    comfyui_expression_set: str = "full"  # full | key | none
+    piper_voice_dir: str = "models/piper"
+    work_dir: str = "data/production"
+    extra: dict = field(default_factory=dict)
+
+    # --- secrets / endpoints from environment (never persisted) ---
+    @property
+    def groq_api_key(self) -> str:
+        return os.environ.get("GROQ_API_KEY", "")
+
+    @property
+    def supabase_url(self) -> str:
+        return os.environ.get("SUPABASE_URL", "")
+
+    @property
+    def supabase_service_role_key(self) -> str:
+        return os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+
+    @property
+    def supabase_configured(self) -> bool:
+        return bool(self.supabase_url and self.supabase_service_role_key)
+
+    def public_dict(self) -> dict:
+        """Config safe to log/store: contains no secrets."""
+        return asdict(self)
+
+
+def load_settings(config_path: str | Path | None = None, overrides: dict | None = None) -> Settings:
+    data: dict = {}
+    path = Path(config_path) if config_path else DEFAULT_CONFIG_PATH
+    if path.exists():
+        data = json.loads(path.read_text(encoding="utf-8"))
+    known = set(Settings.__dataclass_fields__)
+    clean = {k: v for k, v in data.items() if k in known}
+    extra = {k: v for k, v in data.items() if k not in known}
+    s = Settings(**clean, extra=extra)
+    # Environment overrides for CI convenience
+    if os.environ.get("ANIME_GENRE"):
+        s.genre = os.environ["ANIME_GENRE"]
+    if os.environ.get("COMFYUI_URL"):
+        s.comfyui_url = os.environ["COMFYUI_URL"]
+    if os.environ.get("COMFYUI_MODE"):
+        s.comfyui_mode = os.environ["COMFYUI_MODE"]
+    if os.environ.get("COMFYUI_STEPS"):
+        s.comfyui_steps = int(os.environ["COMFYUI_STEPS"])
+    if os.environ.get("COMFYUI_TIMEOUT_SECONDS"):
+        s.comfyui_timeout_seconds = int(os.environ["COMFYUI_TIMEOUT_SECONDS"])
+    if os.environ.get("ANIME_DEMO") == "1":
+        s.demo_mode = True
+    if overrides:
+        for k, v in overrides.items():
+            if k in known and v is not None:
+                setattr(s, k, v)
+    if s.genre not in GENRES:
+        raise ValueError(f"Unknown genre {s.genre!r}; choose one of {GENRES}")
+    if s.width <= 0 or s.height <= 0 or s.fps <= 0:
+        raise ValueError("width/height/fps must be positive")
+    if s.comfyui_mode not in ("external", "cpu_actions", "off"):
+        raise ValueError("comfyui_mode must be external, cpu_actions or off")
+    if s.comfyui_expression_set not in ("full", "key", "none"):
+        raise ValueError("comfyui_expression_set must be full, key or none")
+    s.gpu_available = detect_gpu()
+    return s

@@ -1,0 +1,412 @@
+"""End-to-end anime episode production orchestration.
+
+Stages: story -> characters -> backgrounds -> storyboard -> audio ->
+animation -> assembly -> (optional) publish. Every stage is a
+checkpointed idempotent task. When the runtime budget (default 5h30m,
+safely below the 6h GitHub Actions limit) is reached, the run saves its
+checkpoint, marks itself resumable, dispatches the resume workflow and
+exits gracefully.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+
+import requests
+
+from animation.blender_engine import BlenderEngine, BlenderUnavailable
+from animation.scene_animator import ResumeNeeded, SceneAnimator
+from audio.audio_mixer import mix_scene_audio
+from audio.sound_effects import make_music, make_sfx
+from audio.tts_engine import TTSEngine
+from audio.voice_manager import VoiceManager, assign_voice
+from characters.character_extractor import extract_characters, slugify
+from characters.character_generator import generate_character_assets
+from characters.character_manager import CharacterManager
+from characters.consistency_manager import verify_assets
+from characters.outfit_manager import OutfitManager
+from database.storage_manager import StorageManager
+from database.supabase_client import SupabaseClient
+from engine.checkpoint_manager import CheckpointManager
+from engine.task_manager import TaskManager, task_key
+from image_generation.background_generator import generate_background
+from image_generation.comfyui_client import ComfyUIClient
+from story.screenplay import build_screenplay
+from story.story_generator import generate_story
+from story.storyboard import build_storyboard
+from video_editor.subtitle_generator import write_ass
+from video_editor.video_assembler import assemble_episode
+
+
+class Orchestrator:
+    def __init__(self, settings, episode_key: str):
+        self.s = settings
+        self.episode_key = episode_key
+        self.start = time.time()
+        self.root = Path(settings.work_dir)
+        self.ep_dir = self.root / episode_key
+        for sub in ["story", "backgrounds", "audio", "scenes", "output", "tmp"]:
+            (self.ep_dir / sub).mkdir(parents=True, exist_ok=True)
+        self.log_path = self.ep_dir / "production.log"
+        self.supabase = SupabaseClient(settings.supabase_url, settings.supabase_service_role_key)
+        self.storage = StorageManager(self.root / "storage", self.supabase)
+        self.cp = CheckpointManager(settings.work_dir, episode_key, self.supabase)
+        self.tasks = TaskManager(self.cp, max_retries=settings.max_retries)
+        self.cm = CharacterManager(self.root / "characters", self.supabase)
+        self.comfy = (None if settings.comfyui_mode == "off"
+                      else ComfyUIClient(settings.comfyui_url))
+        self.tts = TTSEngine(settings.piper_voice_dir)
+        self.voices = VoiceManager(self.tts)
+        self.result: dict = {"episode_key": episode_key, "status": "in_progress",
+                             "storage_backend": self.storage.backend,
+                             "tts_backend": self.tts.backend,
+                             "gpu_available": settings.gpu_available,
+                             "comfyui_mode": settings.comfyui_mode,
+                             "comfyui_available": bool(self.comfy and self.comfy.is_available())}
+
+    # ---------- helpers ----------
+    def log(self, msg: str):
+        line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+        print(line, flush=True)
+        with open(self.log_path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+    def should_stop(self) -> bool:
+        return (time.time() - self.start) > self.s.runtime_limit_seconds
+
+    def trigger_resume(self) -> dict:
+        count = self.cp.next_dispatch_count()
+        if count > self.s.max_resume_dispatches:
+            return {"dispatched": False, "reason": "max resume dispatches reached"}
+        token = os.environ.get("GITHUB_TOKEN", "")
+        repo = os.environ.get("GITHUB_REPOSITORY", "")
+        if not token or not repo:
+            return {"dispatched": False,
+                    "reason": "not in GitHub Actions (no GITHUB_TOKEN/GITHUB_REPOSITORY); "
+                              "resume manually with: python main.py --resume --episode-key "
+                              + self.episode_key}
+        ref = os.environ.get("GITHUB_REF_NAME", "main")
+        r = requests.post(
+            f"https://api.github.com/repos/{repo}/actions/workflows/resume.yml/dispatches",
+            headers={"Authorization": f"Bearer {token}",
+                     "Accept": "application/vnd.github+json"},
+            json={"ref": ref, "inputs": {"episode_key": self.episode_key}}, timeout=30)
+        return {"dispatched": r.status_code == 204, "http_status": r.status_code,
+                "dispatch_count": count}
+
+    def _db_asset(self, stored: dict, source: str, metadata: dict | None = None):
+        if self.supabase.is_configured():
+            try:
+                self.supabase.upsert("generated_assets", {
+                    "bucket": stored["bucket"], "path": stored["path"],
+                    "uri": stored["uri"], "sha256": stored["sha256"],
+                    "size_bytes": stored["size_bytes"], "source": source,
+                    "metadata": metadata or {}}, on_conflict="bucket,path")
+            except Exception as e:
+                self.log(f"asset metadata mirror failed (non-fatal): {e}")
+
+    # ---------- stages ----------
+    def stage_story(self) -> dict:
+        story_path = self.ep_dir / "story" / "story.json"
+
+        def make():
+            existing = [{"name": c["name"], "appearance": c["appearance"]}
+                        for c in self.cm.list_characters()]
+            story = generate_story(self.s, existing)
+            story_path.write_text(json.dumps(story, indent=2, ensure_ascii=False),
+                                  encoding="utf-8")
+            return story
+
+        tid = task_key("story", self.episode_key + self.s.genre)
+        story, skipped = self.tasks.run(tid, make, outputs=[str(story_path)])
+        if skipped:
+            story = json.loads(story_path.read_text(encoding="utf-8"))
+            self.log("story: reused from checkpoint")
+        else:
+            self.log(f"story: generated '{story['title']}' (source={story.get('source')})")
+        screenplay = build_screenplay(story)
+        (self.ep_dir / "story" / "screenplay.json").write_text(
+            json.dumps(screenplay, indent=2, ensure_ascii=False), encoding="utf-8")
+        self.result["title"] = story["title"]
+        self.result["story_source"] = story.get("source")
+        if self.supabase.is_configured():
+            try:
+                self.supabase.upsert("episodes", {
+                    "episode_key": self.episode_key, "title": story["title"],
+                    "genre": story["genre"], "status": "in_progress",
+                    "story": story, "config": self.s.public_dict()},
+                    on_conflict="episode_key")
+            except Exception as e:
+                self.log(f"episode mirror failed (non-fatal): {e}")
+        return screenplay
+
+    def _restore_character_from_db(self, slug: str):
+        if self.cm.exists(slug) or not self.supabase.is_configured():
+            return
+        try:
+            rows = self.supabase.select("characters", {"slug": slug}, limit=1)
+            if not rows:
+                return
+            profile = rows[0]["profile"]
+            self.cm.save(profile)
+            for rel in (profile.get("assets") or {}):
+                dest = self.cm.char_dir(slug) / rel
+                if not dest.exists():
+                    self.storage.get_file("characters", f"{slug}/{rel}", dest)
+            self.log(f"character {slug}: restored from Supabase")
+        except Exception as e:
+            self.log(f"character restore failed for {slug} (will regenerate): {e}")
+
+    def stage_characters(self, screenplay) -> dict:
+        profiles = {}
+        outfits = OutfitManager(self.cm)
+        for extracted in extract_characters(screenplay):
+            self._restore_character_from_db(extracted["slug"])
+            profile, created = self.cm.get_or_create(extracted)
+            if not profile.get("voice_profile"):
+                profile["voice_profile"] = assign_voice(profile)
+                self.cm.save(profile)
+            char_dir = self.cm.char_dir(profile["slug"])
+            front = char_dir / "front.png"
+
+            def make_assets(profile=profile, char_dir=char_dir):
+                # Reuse finished assets restored from cache/Supabase: a resumed
+                # slow CPU run must never regenerate completed ComfyUI images.
+                if profile.get("assets"):
+                    ok, _ = verify_assets(profile, char_dir)
+                    if ok and (char_dir / "front.png").exists():
+                        self.log(f"character {profile['name']}: existing assets verified, "
+                                 "generation skipped")
+                        return {"assets": profile["assets"],
+                                "source": profile.get("asset_source", "cache")}
+                gen = generate_character_assets(profile, char_dir, self.s, self.comfy)
+                profile["assets"] = gen["assets"]
+                profile["asset_source"] = gen["source"]
+                if gen.get("comfy_error"):
+                    self.log(f"character {profile['name']}: ComfyUI failed "
+                             f"({gen['comfy_error'][:120]}); procedural fallback used")
+                self.cm.save(profile)
+                for rel in gen["assets"]:
+                    stored = self.storage.put_file("characters", char_dir / rel,
+                                                   f"{profile['slug']}/{rel}")
+                    self._db_asset(stored, gen["source"], {"character": profile["slug"]})
+                return gen
+
+            tid = task_key("character", profile["identity_hash"])
+            _, skipped = self.tasks.run(tid, make_assets, outputs=[str(front)])
+            if skipped:
+                profile = self.cm.load(profile["slug"]) or profile
+                self.log(f"character {profile['name']}: reused existing reference")
+            else:
+                self.log(f"character {profile['name']}: {'created' if created else 'updated'} "
+                         f"reference assets")
+            # outfit variant if the story's clothing differs from the base outfit
+            story_clothing = extracted["appearance"].get("clothing", "")
+            if story_clothing and story_clothing != profile["appearance"].get("clothing"):
+                outfit = outfits.get_or_create_outfit(profile, story_clothing, story_clothing)
+                outfit_front = char_dir / "outfits" / outfit["slug"] / "front.png"
+                if not outfit_front.exists():
+                    generate_character_assets(profile, char_dir, self.s, self.comfy,
+                                              palette_override=outfit["palette_override"],
+                                              outfit_slug=outfit["slug"])
+                    self.log(f"character {profile['name']}: outfit variant '{outfit['name']}'")
+            profiles[profile["name"]] = {"profile": profile, "dir": char_dir}
+        return profiles
+
+    def stage_backgrounds(self, screenplay) -> dict:
+        backgrounds = {}
+        for scene in screenplay["scenes"]:
+            bg_dir = self.ep_dir / "backgrounds"
+
+            def make(scene=scene):
+                return generate_background(scene, bg_dir, self.s.width, self.s.height,
+                                           self.comfy, self.s)
+
+            tid = task_key("background", f"{self.episode_key}-{scene['scene_number']}")
+            bg, skipped = self.tasks.run(tid, make)
+            if skipped or bg is None:
+                bg = generate_background(scene, bg_dir, self.s.width, self.s.height,
+                                         self.comfy, self.s)
+            backgrounds[scene["scene_number"]] = bg
+            self.log(f"background scene {scene['scene_number']}: {bg['key']} "
+                     f"({'reused' if bg.get('reused') else bg['source']})")
+        return backgrounds
+
+    def stage_storyboard(self, screenplay) -> list:
+        path = self.ep_dir / "story" / "storyboard.json"
+
+        def make():
+            boards = build_storyboard(screenplay)
+            path.write_text(json.dumps(boards, indent=2), encoding="utf-8")
+            return boards
+
+        boards, skipped = self.tasks.run(task_key("storyboard", self.episode_key),
+                                         make, outputs=[str(path)])
+        if skipped:
+            boards = json.loads(path.read_text(encoding="utf-8"))
+        return boards
+
+    def stage_audio(self, screenplay, profiles) -> dict:
+        audio = {}
+        music = make_music(self.ep_dir / "audio", seconds=60,
+                           mood="calm" if self.s.genre == "romance" else "adventure")
+        plain_profiles = {name: info["profile"] for name, info in profiles.items()}
+        for scene in screenplay["scenes"]:
+            n = scene["scene_number"]
+            out_wav = self.ep_dir / "audio" / f"scene{n}_mix.wav"
+            timeline_path = self.ep_dir / "audio" / f"scene{n}_timeline.json"
+
+            def make(scene=scene, out_wav=out_wav, timeline_path=timeline_path):
+                synth = self.voices.synthesize_scene(scene, plain_profiles,
+                                                     self.ep_dir / "audio")
+                duration = max(scene["duration_seconds"], synth["duration_seconds"] + 0.6)
+                sfx = []
+                for name in scene.get("sound_effects") or []:
+                    sfx.append((str(make_sfx(name, self.ep_dir / "audio")), 0.3))
+                mix_scene_audio(synth["dialogue_wav"], str(music), sfx, out_wav,
+                                music_volume=self.s.music_volume,
+                                dialogue_volume=self.s.dialogue_volume,
+                                sfx_volume=self.s.sfx_volume, target_duration=duration)
+                timeline_path.write_text(json.dumps(
+                    {"timeline": synth["timeline"], "duration": duration}, indent=2),
+                    encoding="utf-8")
+                return synth
+
+            _, skipped = self.tasks.run(task_key("audio", f"{self.episode_key}-{n}"),
+                                        make, outputs=[str(out_wav), str(timeline_path)])
+            data = json.loads(timeline_path.read_text(encoding="utf-8"))
+            audio[n] = {"wav": str(out_wav), "timeline": data["timeline"],
+                        "duration": data["duration"]}
+            self.log(f"audio scene {n}: {data['duration']:.1f}s ({self.tts.backend})"
+                     + (" [reused]" if skipped else ""))
+        return audio
+
+    def stage_animation(self, screenplay, profiles, backgrounds, audio) -> list:
+        videos = []
+        blender = BlenderEngine(self.s)
+        for scene in screenplay["scenes"]:
+            n = scene["scene_number"]
+            out = self.ep_dir / "scenes" / f"scene{n}.mp4"
+            scene = dict(scene)
+            scene["duration_seconds"] = audio[n]["duration"]
+
+            def make(scene=scene, out=out, n=n):
+                backend = self.s.animation_backend
+                if backend == "blender":
+                    try:
+                        return blender.render_scene(scene, profiles, backgrounds[n],
+                                                    out, self.ep_dir / "tmp",
+                                                    audio[n]["duration"])
+                    except BlenderUnavailable as e:
+                        self.log(f"scene {n}: Blender unavailable ({e}); CPU animator used")
+                animator = SceneAnimator(self.s, profiles, backgrounds[n])
+
+                def on_chunk(done, total):
+                    self.cp.data.setdefault("animation_progress", {})[str(n)] = {
+                        "frames_done": done, "frames_total": total}
+                    self.cp.save()
+
+                return animator.render_scene(scene, audio[n]["timeline"], out,
+                                             self.ep_dir / "tmp" / f"scene{n}",
+                                             on_chunk=on_chunk,
+                                             should_stop=self.should_stop)
+
+            _, skipped = self.tasks.run(task_key("animation", f"{self.episode_key}-{n}"),
+                                        make, outputs=[str(out)])
+            self.cp.mark_scene(n, True)
+            videos.append(str(out))
+            self.log(f"animation scene {n}: done" + (" [reused]" if skipped else ""))
+            if self.should_stop():
+                raise ResumeNeeded("runtime budget reached between scenes")
+        return videos
+
+    def stage_assembly(self, screenplay, audio, videos) -> dict:
+        out = self.ep_dir / "output" / f"{self.episode_key}.mp4"
+        subs = self.ep_dir / "output" / "subtitles.ass"
+        scene_timelines = []
+        offset = 0.0
+        for scene in screenplay["scenes"]:
+            n = scene["scene_number"]
+            scene_timelines.append({"offset": offset, "timeline": audio[n]["timeline"]})
+            offset += audio[n]["duration"]
+        write_ass(scene_timelines, subs, self.s.width, self.s.height)
+
+        def make():
+            info = assemble_episode(videos, [audio[s["scene_number"]]["wav"]
+                                             for s in screenplay["scenes"]],
+                                    str(subs), out, fps=self.s.fps)
+            return info
+
+        info, skipped = self.tasks.run(task_key("assembly", self.episode_key),
+                                       make, outputs=[str(out)])
+        if skipped:
+            from video_editor.ffmpeg_engine import video_info
+            info = video_info(str(out))
+        stored = self.storage.put_file("final_videos", out, f"{self.episode_key}.mp4")
+        self._db_asset(stored, "render", {"episode": self.episode_key})
+        self.log(f"assembly: final MP4 {info}")
+        return {"path": str(out), "info": info, "storage": stored}
+
+    def stage_publish(self, final: dict, title: str) -> dict | None:
+        if not self.s.auto_publish:
+            return None
+        from video_editor.youtube_publisher import YouTubePublisher
+        pub = YouTubePublisher()
+        if not pub.configured():
+            self.log("publish: auto_publish on but YouTube credentials missing; skipped")
+            return {"published": False, "reason": "credentials missing"}
+        result = pub.upload(final["path"], title,
+                            "Original anime episode generated by Japanese Anime AI Studio.",
+                            privacy="private")
+        self.log(f"publish: uploaded {result['url']} (private)")
+        return {"published": True, **result}
+
+    # ---------- main run ----------
+    def run(self) -> dict:
+        self.log(f"episode {self.episode_key}: start "
+                 f"(demo={self.s.demo_mode}, storage={self.storage.backend}, "
+                 f"tts={self.tts.backend}, comfyui={self.result['comfyui_available']}, "
+                 f"gpu={self.s.gpu_available})")
+        try:
+            self.cp.set_stage("story")
+            screenplay = self.stage_story()
+            if self.should_stop():
+                raise ResumeNeeded("runtime budget reached after story")
+            self.cp.set_stage("characters")
+            profiles = self.stage_characters(screenplay)
+            self.cp.set_stage("backgrounds")
+            backgrounds = self.stage_backgrounds(screenplay)
+            self.cp.set_stage("storyboard")
+            self.stage_storyboard(screenplay)
+            self.cp.set_stage("audio")
+            audio = self.stage_audio(screenplay, profiles)
+            self.cp.set_stage("animation")
+            videos = self.stage_animation(screenplay, profiles, backgrounds, audio)
+            self.cp.set_stage("assembly")
+            final = self.stage_assembly(screenplay, audio, videos)
+            publish = self.stage_publish(final, screenplay["title"])
+            self.cp.set_stage("completed", status="completed")
+            self.result.update({"status": "completed", "final_video": final["path"],
+                                "video_info": final["info"], "publish": publish})
+            if self.supabase.is_configured():
+                try:
+                    self.supabase.upsert("episodes", {
+                        "episode_key": self.episode_key, "status": "completed",
+                        "final_video_uri": final["storage"]["uri"]},
+                        on_conflict="episode_key")
+                except Exception:
+                    pass
+            self.log(f"episode {self.episode_key}: completed -> {final['path']}")
+        except ResumeNeeded as e:
+            self.cp.set_stage(self.cp.data.get("stage", "animation"), status="resumable")
+            dispatch = self.trigger_resume()
+            self.result.update({"status": "resumable", "reason": str(e), "resume": dispatch})
+            self.log(f"episode {self.episode_key}: resumable ({e}); resume dispatch: {dispatch}")
+        except Exception as e:
+            self.cp.set_stage(self.cp.data.get("stage", "unknown"), status="failed")
+            self.result.update({"status": "failed", "error": str(e)})
+            self.log(f"episode {self.episode_key}: FAILED: {e}")
+            raise
+        return self.result

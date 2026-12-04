@@ -1,0 +1,163 @@
+"""Story generation: Groq API (real endpoint) with an honest demo fallback.
+
+Demo mode produces a fixed original story locally so the whole pipeline can
+be tested without API keys. It is clearly labelled demo output; it is never
+presented as a Groq result.
+"""
+from __future__ import annotations
+
+import json
+import time
+
+import requests
+
+from story.story_validator import validate_story
+
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+STORY_SCHEMA_HINT = """Return ONLY a JSON object with this shape:
+{
+ "title": str, "synopsis": str, "genre": str,
+ "characters": [{"name": str, "age": int, "gender_presentation": str,
+   "personality": str, "voice_characteristics": str,
+   "appearance": {"height": str, "hair_style": str, "hair_color": str,
+     "eye_color": str, "skin_tone": str, "facial_features": str,
+     "clothing": str, "accessories": str, "special_features": str}}],
+ "scenes": [{"scene_number": int, "location": str, "description": str,
+   "background": str, "camera": str, "duration_seconds": int,
+   "movements": [str], "sound_effects": [str], "effects": [str],
+   "dialogue": [{"speaker": str, "text": str, "emotion": str}]}]
+}
+Original characters and story only. No copyrighted characters or franchises.
+Every dialogue speaker must appear in characters (or be "Narrator")."""
+
+
+class StoryGenerationError(RuntimeError):
+    pass
+
+
+class GroqStoryGenerator:
+    def __init__(self, api_key: str, model: str = "llama-3.3-70b-versatile",
+                 timeout: int = 120, max_retries: int = 3, session=None):
+        if not api_key:
+            raise StoryGenerationError("GROQ_API_KEY is not set")
+        self.api_key = api_key
+        self.model = model
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.session = session or requests.Session()
+
+    def generate(self, genre: str, num_scenes: int, duration_seconds: int,
+                 existing_characters: list[dict] | None = None) -> dict:
+        reuse = ""
+        if existing_characters:
+            reuse = ("\nReuse these existing characters with identical appearance "
+                     f"when they fit: {json.dumps(existing_characters)[:2000]}")
+        prompt = (f"Write an original Japanese anime episode. Genre: {genre}. "
+                  f"Exactly {num_scenes} scenes, total about {duration_seconds} seconds. "
+                  "Engaging opening, character development, an emotional beat, a twist, "
+                  f"and a satisfying ending.\n{STORY_SCHEMA_HINT}{reuse}")
+        last_err = None
+        for attempt in range(self.max_retries):
+            try:
+                resp = self.session.post(
+                    GROQ_URL,
+                    headers={"Authorization": f"Bearer {self.api_key}",
+                             "Content-Type": "application/json"},
+                    json={"model": self.model,
+                          "messages": [{"role": "user", "content": prompt}],
+                          "response_format": {"type": "json_object"},
+                          "temperature": 0.8},
+                    timeout=self.timeout)
+                resp.raise_for_status()
+                content = resp.json()["choices"][0]["message"]["content"]
+                data = json.loads(content)
+                ok, errors = validate_story(data)
+                if not ok:
+                    raise StoryGenerationError(f"Groq story failed validation: {errors}")
+                data["source"] = "groq"
+                return data
+            except Exception as e:  # retry with exponential backoff
+                last_err = e
+                if attempt < self.max_retries - 1:
+                    time.sleep(min(2 ** attempt * 2, 30))
+        raise StoryGenerationError(f"Groq story generation failed: {last_err}")
+
+
+class DemoStoryGenerator:
+    """Fixed original demo story. Used only when demo_mode is on or no key exists."""
+
+    def generate(self, genre: str = "adventure", num_scenes: int = 3,
+                 duration_seconds: int = 60, existing_characters=None) -> dict:
+        story = {
+            "title": "The Starlight Train",
+            "synopsis": ("Kaito finds a glowing ticket that only appears at dusk. "
+                         "With his friend Yuna, he follows it to a forgotten station "
+                         "and learns the train carries lost wishes home."),
+            "genre": genre,
+            "characters": [
+                {"name": "Kaito", "age": 14, "gender_presentation": "male",
+                 "personality": "curious, brave, a little impatient",
+                 "voice_characteristics": "young male, bright, energetic",
+                 "appearance": {"height": "average for age", "hair_style": "spiky",
+                                "hair_color": "dark blue", "eye_color": "amber",
+                                "skin_tone": "light", "facial_features": "small pointed chin, determined brows",
+                                "clothing": "navy school jacket, white shirt, red scarf",
+                                "accessories": "brass pocket watch",
+                                "special_features": "small star-shaped hairpin"}},
+                {"name": "Yuna", "age": 14, "gender_presentation": "female",
+                 "personality": "calm, clever, kind",
+                 "voice_characteristics": "young female, soft, clear",
+                 "appearance": {"height": "average for age", "hair_style": "long twin tails",
+                                "hair_color": "pink", "eye_color": "teal",
+                                "skin_tone": "fair", "facial_features": "gentle smile, soft blush",
+                                "clothing": "cream cardigan, teal skirt, ribbon",
+                                "accessories": "small notebook",
+                                "special_features": "star earrings"}},
+            ],
+            "scenes": [
+                {"scene_number": 1, "location": "schoolyard at dusk",
+                 "background": "Japanese schoolyard, sunset sky, cherry blossom petals",
+                 "description": "Kaito finds a glowing ticket near the school gate.",
+                 "camera": "slow pan right, then push in on Kaito",
+                 "duration_seconds": 20, "movements": ["walk", "point"],
+                 "sound_effects": ["chime"], "effects": ["petals"],
+                 "dialogue": [
+                     {"speaker": "Kaito", "text": "Yuna, look! This ticket is glowing!", "emotion": "surprised"},
+                     {"speaker": "Yuna", "text": "It says... platform zero. That station closed years ago.", "emotion": "curious"}]},
+                {"scene_number": 2, "location": "forest path",
+                 "background": "forest path at twilight, fireflies, old stone lanterns",
+                 "description": "They follow the ticket's light through the forest.",
+                 "camera": "tracking shot following the characters",
+                 "duration_seconds": 20, "movements": ["walk", "run"],
+                 "sound_effects": ["whoosh"], "effects": ["fireflies"],
+                 "dialogue": [
+                     {"speaker": "Yuna", "text": "The light is moving. It wants us to follow.", "emotion": "determined"},
+                     {"speaker": "Kaito", "text": "Then we run. Hold on tight!", "emotion": "excited"}]},
+                {"scene_number": 3, "location": "old station platform",
+                 "background": "forgotten station platform under a starry sky",
+                 "description": "A train of light arrives; they return a lost wish.",
+                 "camera": "wide shot, slow zoom out",
+                 "duration_seconds": 20, "movements": ["idle", "wave"],
+                 "sound_effects": ["chime", "pop"], "effects": ["sparkles"],
+                 "dialogue": [
+                     {"speaker": "Kaito", "text": "We did it. The wish is going home.", "emotion": "happy"},
+                     {"speaker": "Yuna", "text": "Some journeys begin exactly when the light fades.", "emotion": "warm"}]},
+            ],
+            "source": "demo",
+        }
+        ok, errors = validate_story(story)
+        if not ok:
+            raise StoryGenerationError(f"demo story invalid: {errors}")
+        return story
+
+
+def generate_story(settings, existing_characters=None) -> dict:
+    if settings.demo_mode or not settings.groq_api_key:
+        return DemoStoryGenerator().generate(settings.genre, settings.num_scenes,
+                                             settings.episode_duration_seconds,
+                                             existing_characters)
+    return GroqStoryGenerator(settings.groq_api_key, settings.groq_model,
+                              max_retries=settings.max_retries).generate(
+        settings.genre, settings.num_scenes, settings.episode_duration_seconds,
+        existing_characters)
