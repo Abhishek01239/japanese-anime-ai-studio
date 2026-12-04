@@ -8,7 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from animation.blender_engine import BlenderEngine
 from config.settings import load_settings
 from database.supabase_client import SupabaseClient
+from audio.tts_engine import TTSEngine
 from image_generation.comfyui_client import ComfyUIClient
+from video_editor.youtube_publisher import YouTubePublisher
 
 
 def main():
@@ -21,7 +23,12 @@ def main():
     blender = BlenderEngine(s)
     print(f"Blender: {blender.version()}")
     print(f"ffmpeg: {bool(shutil.which('ffmpeg'))}, ffprobe: {bool(shutil.which('ffprobe'))}")
+    tts = TTSEngine(s.piper_voice_dir, provider=s.tts_provider,
+                    kokoro_model_dir=s.kokoro_model_dir)
+    print(f"TTS provider: {s.tts_provider}; detected backend: {tts.backend}")
     print(f"piper: {bool(shutil.which('piper'))}, espeak-ng: {bool(shutil.which('espeak-ng'))}")
+    print(f"Series episodes per story: {s.series_min_episodes}-{s.series_max_episodes}")
+    print(f"YouTube configured: {YouTubePublisher().configured()}; auto_publish: {s.auto_publish}; privacy: {s.youtube_privacy}")
     print(f"GPU detected: {s.gpu_available} (GitHub ubuntu runners have no GPU)")
 
 

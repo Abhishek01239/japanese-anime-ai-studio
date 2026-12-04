@@ -17,6 +17,21 @@ create table if not exists episodes (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists series (
+  series_id text primary key,
+  title text,
+  genre text,
+  planned_episodes int not null check (planned_episodes between 10 and 12),
+  status text not null default 'active',
+  state jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table episodes add column if not exists series_id text;
+alter table episodes add column if not exists episode_number int;
+alter table episodes add column if not exists planned_episodes int;
+
 create table if not exists characters (
   id uuid primary key default gen_random_uuid(),
   slug text unique not null,
@@ -142,12 +157,14 @@ insert into storage.buckets (id, name, public) values
   ('scenes','scenes',false),
   ('audio','audio',false),
   ('animation','animation',false),
-  ('final_videos','final_videos',false)
+  ('final_videos','final_videos',false),
+  ('series','series',false)
 on conflict (id) do nothing;
 
 -- Row Level Security: enabled with no public policies.
 -- Only the service-role key (used server-side in GitHub Actions) can access.
 alter table episodes enable row level security;
+alter table series enable row level security;
 alter table characters enable row level security;
 alter table character_versions enable row level security;
 alter table character_outfits enable row level security;

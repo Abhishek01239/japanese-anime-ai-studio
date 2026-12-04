@@ -8,7 +8,7 @@ import hashlib
 import shutil
 from pathlib import Path
 
-BUCKETS = ["characters", "backgrounds", "scenes", "audio", "animation", "final_videos"]
+BUCKETS = ["characters", "backgrounds", "scenes", "audio", "animation", "final_videos", "series"]
 
 
 def sha256_file(path: str | Path) -> str:

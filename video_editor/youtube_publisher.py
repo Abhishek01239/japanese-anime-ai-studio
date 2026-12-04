@@ -1,11 +1,14 @@
 """Optional YouTube publishing via the YouTube Data API v3 resumable upload.
 
-Requires OAuth credentials in the environment:
+Requires OAuth credentials in the environment, either as:
   YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REFRESH_TOKEN
-Disabled unless config auto_publish=true. Never logs tokens.
+or as one GitHub Secret named YOUTUBE_TOKEN_JSON containing JSON with
+client_id, client_secret and refresh_token. Disabled unless
+auto_publish=true. Never logs tokens.
 """
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -20,6 +23,15 @@ class YouTubePublisher:
         self.client_id = os.environ.get("YOUTUBE_CLIENT_ID", "")
         self.client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET", "")
         self.refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN", "")
+        token_json = os.environ.get("YOUTUBE_TOKEN_JSON", "")
+        if token_json:
+            try:
+                data = json.loads(token_json)
+                self.client_id = self.client_id or data.get("client_id", "")
+                self.client_secret = self.client_secret or data.get("client_secret", "")
+                self.refresh_token = self.refresh_token or data.get("refresh_token", "")
+            except Exception:
+                pass
         self.session = session or requests.Session()
 
     def configured(self) -> bool:

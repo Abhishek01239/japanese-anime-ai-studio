@@ -18,6 +18,8 @@ GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 STORY_SCHEMA_HINT = """Return ONLY a JSON object with this shape:
 {
  "title": str, "synopsis": str, "genre": str,
+ "series_title": str, "series_premise": str, "episode_summary": str,
+ "arc_progress": str, "next_hook": str,
  "characters": [{"name": str, "age": int, "gender_presentation": str,
    "personality": str, "voice_characteristics": str,
    "appearance": {"height": str, "hair_style": str, "hair_color": str,
@@ -48,15 +50,17 @@ class GroqStoryGenerator:
         self.session = session or requests.Session()
 
     def generate(self, genre: str, num_scenes: int, duration_seconds: int,
-                 existing_characters: list[dict] | None = None) -> dict:
+                 existing_characters: list[dict] | None = None,
+                 series_context: str = "") -> dict:
         reuse = ""
         if existing_characters:
             reuse = ("\nReuse these existing characters with identical appearance "
                      f"when they fit: {json.dumps(existing_characters)[:2000]}")
+        series = f"\n{series_context}" if series_context else ""
         prompt = (f"Write an original Japanese anime episode. Genre: {genre}. "
                   f"Exactly {num_scenes} scenes, total about {duration_seconds} seconds. "
                   "Engaging opening, character development, an emotional beat, a twist, "
-                  f"and a satisfying ending.\n{STORY_SCHEMA_HINT}{reuse}")
+                  f"and a satisfying episode ending.\n{STORY_SCHEMA_HINT}{series}{reuse}")
         last_err = None
         for attempt in range(self.max_retries):
             try:
@@ -88,7 +92,8 @@ class DemoStoryGenerator:
     """Fixed original demo story. Used only when demo_mode is on or no key exists."""
 
     def generate(self, genre: str = "adventure", num_scenes: int = 3,
-                 duration_seconds: int = 60, existing_characters=None) -> dict:
+                 duration_seconds: int = 60, existing_characters=None,
+                 series_context: str = "") -> dict:
         story = {
             "title": "The Starlight Train",
             "synopsis": ("Kaito finds a glowing ticket that only appears at dusk. "
@@ -144,20 +149,27 @@ class DemoStoryGenerator:
                      {"speaker": "Kaito", "text": "We did it. The wish is going home.", "emotion": "happy"},
                      {"speaker": "Yuna", "text": "Some journeys begin exactly when the light fades.", "emotion": "warm"}]},
             ],
+            "series_title": "The Starlight Train",
+            "series_premise": "A glowing ticket leads two friends to return lost wishes before the final train leaves.",
+            "episode_summary": "Kaito and Yuna follow a glowing ticket to platform zero and return a lost wish.",
+            "arc_progress": "The wish train is revealed; more lost wishes remain.",
+            "next_hook": "Another ticket glows in Kaito's pocket.",
             "source": "demo",
         }
+        if series_context:
+            story["series_context"] = series_context
         ok, errors = validate_story(story)
         if not ok:
             raise StoryGenerationError(f"demo story invalid: {errors}")
         return story
 
 
-def generate_story(settings, existing_characters=None) -> dict:
+def generate_story(settings, existing_characters=None, series_context: str = "") -> dict:
     if settings.demo_mode or not settings.groq_api_key:
         return DemoStoryGenerator().generate(settings.genre, settings.num_scenes,
                                              settings.episode_duration_seconds,
-                                             existing_characters)
+                                             existing_characters, series_context)
     return GroqStoryGenerator(settings.groq_api_key, settings.groq_model,
                               max_retries=settings.max_retries).generate(
         settings.genre, settings.num_scenes, settings.episode_duration_seconds,
-        existing_characters)
+        existing_characters, series_context)

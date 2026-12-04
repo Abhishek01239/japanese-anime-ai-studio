@@ -29,7 +29,12 @@ resumes exactly where it stopped.
   blender`) that builds 2.5D textured-plane scenes and renders them
   headless. **OpenToonz** support exports an importable scene package
   and renders when its binary is installed.
-- **Voices:** Piper TTS is the production voice. espeak-ng is a real
+- **Series arcs:** every story is planned to end in **10-12 episodes**.
+  The finale resolves the arc; the next production starts a new story.
+- **Voices:** Kokoro-82M is the production voice route, with distinct
+  persistent voices for narrator, girl, boy, woman, man, elders, monster,
+  villain, ghost and animal characters. Piper TTS is only an emergency
+  fallback. espeak-ng is a real
   but robotic fallback. Timed silence is only a last resort and is
   always reported in the production log.
 - **No service is claimed connected without a check.** Run
@@ -107,6 +112,8 @@ installation (verify each licence before commercial use):
 
 Custom node: ComfyUI_IPAdapter_plus
 (https://github.com/cubiq/ComfyUI_IPAdapter_plus).
+Kokoro voices are installed from `requirements.txt` (`kokoro-onnx` +
+`soundfile`); the Kokoro model files download automatically on first use.
 Piper voices: `pip install piper-tts`, then download a voice `.onnx`
 + `.onnx.json` from https://huggingface.co/rhasspy/piper-voices into
 `models/piper/`.
@@ -140,12 +147,14 @@ tests/             unittest suite (unit + demo end-to-end + Blender)
 | CPU animation (parallax, walk cycles, blink, lip movement, particles, camera) | Implemented and tested. |
 | Blender backend | Implemented; tested where Blender is installed (skipped in CI). |
 | OpenToonz | Package export implemented; render pending an OpenToonz install. |
-| Piper TTS | Implemented; tested path is espeak-ng/silence until Piper + a voice model are installed. |
+| Kokoro TTS character voices | Implemented with distinct persistent girl/boy/woman/man/elder/monster/villain/ghost/animal/narrator voices; Piper/espeak remain fallbacks. Live Kokoro audio is verified in the first Actions run. |
+| 10-12 episode story arcs | Implemented; finale resolves the arc and the next run starts a new series. |
+| Piper TTS | Emergency fallback only; tested path is espeak-ng/silence until Piper + a voice model are installed. |
 | Music/SFX synthesis, mixing, subtitles, FFmpeg assembly | Implemented and tested. |
 | Supabase schema + REST client + storage | Implemented; **live connection pending** your project URL/key. Local storage fallback is used and labelled until then. |
 | Checkpoint/resume, retries, duplicate prevention | Implemented and unit-tested. |
 | GitHub Actions workflows | Included; run after the workflow files are on GitHub (see repo notes). |
-| YouTube publishing | Implemented (resumable upload, private by default); **pending** OAuth credentials. |
+| YouTube publishing | Implemented (resumable upload, private by default); **pending** OAuth credentials. Use `scripts/youtube_oauth.py --print-url` to create the channel sign-in link, then store the refresh token as a GitHub Secret. |
 
 ## Known limitations
 

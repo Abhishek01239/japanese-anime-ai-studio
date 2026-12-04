@@ -70,6 +70,11 @@ class Settings:
     comfyui_timeout_seconds: int = 3600
     comfyui_expression_set: str = "full"  # full | key | none
     piper_voice_dir: str = "models/piper"
+    tts_provider: str = "kokoro"  # kokoro | piper | espeak-ng | silence
+    kokoro_model_dir: str = "models/kokoro"
+    series_min_episodes: int = 10
+    series_max_episodes: int = 12
+    youtube_privacy: str = "private"  # private | unlisted | public
     work_dir: str = "data/production"
     extra: dict = field(default_factory=dict)
 
@@ -117,6 +122,14 @@ def load_settings(config_path: str | Path | None = None, overrides: dict | None 
         s.comfyui_timeout_seconds = int(os.environ["COMFYUI_TIMEOUT_SECONDS"])
     if os.environ.get("ANIME_DEMO") == "1":
         s.demo_mode = True
+    if os.environ.get("ANIME_TTS_PROVIDER"):
+        s.tts_provider = os.environ["ANIME_TTS_PROVIDER"]
+    if os.environ.get("KOKORO_MODEL_DIR"):
+        s.kokoro_model_dir = os.environ["KOKORO_MODEL_DIR"]
+    if os.environ.get("YOUTUBE_AUTO_PUBLISH") == "1":
+        s.auto_publish = True
+    if os.environ.get("YOUTUBE_PRIVACY"):
+        s.youtube_privacy = os.environ["YOUTUBE_PRIVACY"]
     if overrides:
         for k, v in overrides.items():
             if k in known and v is not None:
@@ -129,5 +142,11 @@ def load_settings(config_path: str | Path | None = None, overrides: dict | None 
         raise ValueError("comfyui_mode must be external, cpu_actions or off")
     if s.comfyui_expression_set not in ("full", "key", "none"):
         raise ValueError("comfyui_expression_set must be full, key or none")
+    if s.tts_provider not in ("kokoro", "piper", "espeak-ng", "silence"):
+        raise ValueError("tts_provider must be kokoro, piper, espeak-ng or silence")
+    if not (10 <= s.series_min_episodes <= s.series_max_episodes <= 12):
+        raise ValueError("series episode range must stay within 10-12 episodes")
+    if s.youtube_privacy not in ("private", "unlisted", "public"):
+        raise ValueError("youtube_privacy must be private, unlisted or public")
     s.gpu_available = detect_gpu()
     return s
