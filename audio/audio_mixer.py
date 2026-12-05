@@ -23,7 +23,11 @@ def mix_scene_audio(dialogue_wav: str, music_wav: str | None, sfx: list[tuple[st
     out_path.parent.mkdir(parents=True, exist_ok=True)
     dur = target_duration or duration_seconds(dialogue_wav)
     inputs = ["-i", dialogue_wav]
-    filters = [f"[0:a]{DIALOGUE_CLEANUP},volume={dialogue_volume},apad=whole_dur={dur:.3f}[dlg]"]
+    dlg_chain = f"[0:a]{DIALOGUE_CLEANUP},volume={dialogue_volume},apad=whole_dur={dur:.3f}"
+    # An FFmpeg filter output label can only be consumed once. When music is
+    # ducked, the dialogue feeds both the sidechain key and the final mix, so
+    # it must be split into two streams first.
+    filters = [dlg_chain + (",asplit=2[dlg][dlgkey]" if music_wav else "[dlg]")]
     labels = ["[dlg]"]
     idx = 1
     if music_wav:
@@ -32,7 +36,7 @@ def mix_scene_audio(dialogue_wav: str, music_wav: str | None, sfx: list[tuple[st
             f"[{idx}:a]aresample={SAMPLE_RATE},lowpass=f=9000,volume={music_volume},"
             f"atrim=0:{dur:.3f}[musraw]")
         filters.append(
-            "[musraw][dlg]sidechaincompress=threshold=0.06:ratio=10:attack=15:release=250:makeup=1[mus]")
+            "[musraw][dlgkey]sidechaincompress=threshold=0.06:ratio=10:attack=15:release=250:makeup=1[mus]")
         labels.append("[mus]")
         idx += 1
     for sfx_path, at in sfx:

@@ -36,7 +36,7 @@ from image_generation.comfyui_client import ComfyUIClient
 from story.screenplay import build_screenplay
 from story.series_manager import SeriesManager
 from story.story_generator import generate_story
-from story.storyboard import build_storyboard
+from story.storyboard import build_storyboard, time_shots
 from video_editor.subtitle_generator import write_ass
 from video_editor.video_assembler import assemble_episode
 
@@ -258,7 +258,7 @@ class Orchestrator:
             path.write_text(json.dumps(boards, indent=2), encoding="utf-8")
             return boards
 
-        boards, skipped = self.tasks.run(task_key("storyboard", self.episode_key),
+        boards, skipped = self.tasks.run(task_key("storyboard", f"{self.episode_key}-shots-v2"),
                                          make, outputs=[str(path)])
         if skipped:
             boards = json.loads(path.read_text(encoding="utf-8"))
@@ -300,14 +300,24 @@ class Orchestrator:
                      + (" [reused]" if skipped else ""))
         return audio
 
-    def stage_animation(self, screenplay, profiles, backgrounds, audio) -> list:
+    def stage_animation(self, screenplay, profiles, backgrounds, audio,
+                        boards: list | None = None) -> list:
         videos = []
         blender = BlenderEngine(self.s)
+        boards_by_scene = {b["scene_number"]: b for b in (boards or [])}
         for scene in screenplay["scenes"]:
             n = scene["scene_number"]
             out = self.ep_dir / "scenes" / f"scene{n}.mp4"
             scene = dict(scene)
             scene["duration_seconds"] = audio[n]["duration"]
+            board = boards_by_scene.get(n)
+            # cuts land on the real dialogue timing, not the estimated split
+            shots = (time_shots(board["shots"], audio[n]["timeline"], audio[n]["duration"])
+                     if board else None)
+            if shots:
+                shots_path = self.ep_dir / "story" / f"scene{n}_shots.json"
+                shots_path.parent.mkdir(parents=True, exist_ok=True)
+                shots_path.write_text(json.dumps(shots, indent=2), encoding="utf-8")
 
             def make(scene=scene, out=out, n=n):
                 backend = self.s.animation_backend
@@ -328,10 +338,12 @@ class Orchestrator:
                 return animator.render_scene(scene, audio[n]["timeline"], out,
                                              self.ep_dir / "tmp" / f"scene{n}",
                                              on_chunk=on_chunk,
-                                             should_stop=self.should_stop)
+                                             should_stop=self.should_stop,
+                                             shots=shots)
 
             _, skipped = self.tasks.run(
-                task_key("animation", f"{self.episode_key}-{n}-{self.s.audio_pipeline_version}-{audio[n]['duration']:.3f}"),
+                task_key("animation", f"{self.episode_key}-{n}-{self.s.audio_pipeline_version}-"
+                         f"{audio[n]['duration']:.3f}-{json.dumps(shots, sort_keys=True)}"),
                 make, outputs=[str(out)])
             self.cp.mark_scene(n, True)
             videos.append(str(out))
@@ -398,11 +410,11 @@ class Orchestrator:
             self.cp.set_stage("backgrounds")
             backgrounds = self.stage_backgrounds(screenplay)
             self.cp.set_stage("storyboard")
-            self.stage_storyboard(screenplay)
+            boards = self.stage_storyboard(screenplay)
             self.cp.set_stage("audio")
             audio = self.stage_audio(screenplay, profiles)
             self.cp.set_stage("animation")
-            videos = self.stage_animation(screenplay, profiles, backgrounds, audio)
+            videos = self.stage_animation(screenplay, profiles, backgrounds, audio, boards)
             self.cp.set_stage("assembly")
             final = self.stage_assembly(screenplay, audio, videos)
             publish = self.stage_publish(final, screenplay["title"])

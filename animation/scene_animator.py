@@ -2,12 +2,14 @@
 
 Motion implemented per frame (not a slideshow):
 - parallax background layers moving at different speeds
-- camera pan/zoom from the screenplay direction
+- storyboard shots: hard cuts between wide / medium / close-up framings,
+  each with its own virtual camera (close-ups track the speaker)
+- camera pan/zoom from the screenplay direction on wide shots
 - walk/run cycles (pose alternation + bob), point/wave/talk poses
 - blinking, expression changes per dialogue line, mouth movement while speaking
 - speaker punch-in emphasis
 - particles: petals, rain, fireflies, sparkles, wind leaves
-- dusk/night lighting overlays and vignette
+- vignette
 
 Frames are rendered in chunks; finished chunks are kept on disk so an
 interrupted run resumes from the last completed chunk.
@@ -31,6 +33,49 @@ EMOTION_MAP = {
     "calm": "neutral", "neutral": "neutral", "scared": "surprised",
 }
 CHUNK_FRAMES = 240
+# framing -> (zoom relative to the full stage, vertical aim as a fraction of
+# the subject's height from the top of the sprite)
+FRAMING = {"close-up": (2.3, 0.26), "medium": (1.5, 0.38)}
+
+
+def _ease(x: float) -> float:
+    return x * x * (3 - 2 * x)
+
+
+def _single_shot(scene: dict, duration: float) -> list[dict]:
+    return [{"shot": 1, "start_seconds": 0.0, "end_seconds": duration,
+             "duration_seconds": duration, "framing": "wide", "focus": None,
+             "camera": scene.get("camera", ""), "action": None}]
+
+
+def _current_shot(shots: list[dict], t: float) -> dict:
+    for shot in shots:
+        if shot["start_seconds"] <= t < shot["end_seconds"]:
+            return shot
+    return shots[-1] if t >= shots[-1]["start_seconds"] else shots[0]
+
+
+def _blit(out: Image.Image, img: Image.Image, rect, view, k: float) -> None:
+    """Draw `img`, occupying `rect` on the stage, through the camera `view`.
+
+    Only the visible part of the source is resampled, once, straight to
+    output pixels, so close-ups stay as sharp as the source allows.
+    """
+    x0, y0, x1, y1 = rect
+    left, top, vw, vh = view
+    ix0, iy0 = max(x0, left), max(y0, top)
+    ix1, iy1 = min(x1, left + vw), min(y1, top + vh)
+    if ix1 <= ix0 or iy1 <= iy0:
+        return
+    dx0, dy0 = round((ix0 - left) * k), round((iy0 - top) * k)
+    dx1, dy1 = round((ix1 - left) * k), round((iy1 - top) * k)
+    if dx1 <= dx0 or dy1 <= dy0:
+        return
+    sx = img.width / (x1 - x0)
+    sy = img.height / (y1 - y0)
+    box = ((ix0 - x0) * sx, (iy0 - y0) * sy, (ix1 - x0) * sx, (iy1 - y0) * sy)
+    piece = img.resize((dx1 - dx0, dy1 - dy0), Image.LANCZOS, box=box)
+    out.alpha_composite(piece, (dx0, dy0))
 
 
 class ResumeNeeded(RuntimeError):
@@ -69,10 +114,9 @@ class SceneAnimator:
             self._sprite_cache[key] = img
         return self._sprite_cache[key]
 
-    def _bg_layer(self, layer, w, h):
+    def _bg_layer(self, layer):
         if layer not in self._bg_cache:
-            img = Image.open(self.bg["layers"][layer]).convert("RGBA")
-            self._bg_cache[layer] = img.resize((int(w * 1.45), int(h * 1.2)), Image.LANCZOS)
+            self._bg_cache[layer] = Image.open(self.bg["layers"][layer]).convert("RGBA")
         return self._bg_cache[layer]
 
     def _current_line(self, timeline, t):
@@ -81,25 +125,14 @@ class SceneAnimator:
                 return item
         return None
 
-    def render_frame(self, scene, timeline, t, duration, frame_idx):
-        s = self.s
-        W, H = s.width, s.height
-        cam = camera_path(scene.get("camera", ""))
-        progress = t / max(duration, 0.01)
-        zoom, pan_x, pan_y = cam(progress)
-        canvas_w, canvas_h = int(W * 1.2), int(H * 1.2)
-        frame = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 255))
-        # parallax layers: far slowest, near fastest
-        for layer, speed in [("far", 0.25), ("mid", 0.6), ("near", 1.0)]:
-            img = self._bg_layer(layer, W, H)
-            ox = int(pan_x * W * speed * 2)
-            frame.alpha_composite(img, (ox - int(W * 0.22), -int(H * 0.1)))
+    def _place_characters(self, scene, timeline, t, progress, action, canvas_w, canvas_h):
+        """Lay characters out on the stage (canvas coordinates)."""
+        H = self.s.height
         line = self._current_line(timeline, t)
         present = scene.get("characters_present") or list(self.characters.keys())
         present = [n for n in present if n in self.characters] or list(self.characters.keys())
-        movements = scene.get("movements") or ["idle"]
-        action = movements[min(int(progress * len(movements)), len(movements) - 1)]
         n = len(present)
+        placements = []
         for i, name in enumerate(present):
             base_x = canvas_w * (0.5 + (i - (n - 1) / 2) * 0.34)
             speaking = line is not None and line["speaker"] == name
@@ -108,7 +141,6 @@ class SceneAnimator:
             x = base_x
             bob = 0
             if action in ("walk", "run"):
-                speed = 0.16 if action == "walk" else 0.3
                 x = canvas_w * (0.18 + 0.64 * progress) + (i - (n - 1) / 2) * canvas_w * 0.2
                 phase = int(t * (2.2 if action == "walk" else 3.6)) % 2
                 pose = "walk_a" if phase == 0 else "walk_b"
@@ -128,64 +160,114 @@ class SceneAnimator:
             elif blinking:
                 sprite = self._sprite(name, "expr", "blink")
             else:
-                sprite = self._sprite(name, "expr", emotion) if speaking else \
-                    self._sprite(name, "pose", "idle")
+                sprite = self._sprite(name, "pose", "idle")
             if sprite is None:
                 continue
-            scale_h = 0.74 if speaking else 0.70
-            target_h = int(H * scale_h * 1.2)
-            ratio = target_h / sprite.height
-            resized = sprite.resize((int(sprite.width * ratio), target_h), Image.LANCZOS)
-            # soft shadow
-            shadow = Image.new("RGBA", (resized.width, 26), (0, 0, 0, 0))
-            sd = ImageDraw.Draw(shadow)
-            sd.ellipse([6, 4, resized.width - 6, 22], fill=(0, 0, 0, 70))
-            ground_y = int(canvas_h * 0.94)
-            frame.alpha_composite(shadow, (int(x - resized.width / 2), ground_y - 8))
-            frame.alpha_composite(resized, (int(x - resized.width / 2),
-                                            ground_y - target_h + bob))
-        # particles
+            target_h = H * (0.74 if speaking else 0.70) * 1.2
+            target_w = sprite.width * target_h / sprite.height
+            ground_y = canvas_h * 0.94
+            placements.append({"name": name, "sprite": sprite, "x": x, "w": target_w,
+                               "h": target_h, "ground_y": ground_y,
+                               "top": ground_y - target_h + bob})
+        return placements
+
+    def _view_rect(self, scene, shot, local, placements, canvas_w, canvas_h):
+        """Camera window for this frame, as (left, top, width, height) in canvas units."""
+        W, H = self.s.width, self.s.height
+        framing = shot.get("framing", "wide")
+        focus = shot.get("focus")
+        target = next((p for p in placements if p["name"] == focus), None)
+        if framing in FRAMING and target is not None:
+            zoom, head_frac = FRAMING[framing]
+            zoom *= 1.0 + 0.035 * _ease(local)  # slow push-in held through the shot
+            vh = canvas_h / zoom
+            cx = target["x"]
+            cy = target["top"] + target["h"] * head_frac
+        else:
+            zoom, pan_x, pan_y = camera_path(shot.get("camera") or scene.get("camera", ""))(local)
+            vh = canvas_h / zoom
+            cx = canvas_w / 2 + pan_x * W * 0.9
+            cy = canvas_h / 2 + pan_y * H
+        vw = vh * W / H
+        vw, vh = min(vw, canvas_w), min(vh, canvas_h)
+        left = max(0.0, min(cx - vw / 2, canvas_w - vw))
+        top = max(0.0, min(cy - vh / 2, canvas_h - vh))
+        return left, top, vw, vh
+
+    def render_frame(self, scene, timeline, t, duration, frame_idx, shots=None):
+        s = self.s
+        W, H = s.width, s.height
+        canvas_w, canvas_h = W * 1.2, H * 1.2
+        progress = t / max(duration, 0.01)
+        shots = shots or _single_shot(scene, duration)
+        shot = _current_shot(shots, t)
+        local = min(1.0, max(0.0, (t - shot["start_seconds"]) /
+                             max(shot["end_seconds"] - shot["start_seconds"], 0.01)))
+        movements = scene.get("movements") or ["idle"]
+        action = shot.get("action") or \
+            movements[min(int(progress * len(movements)), len(movements) - 1)]
+        placements = self._place_characters(scene, timeline, t, progress, action,
+                                            canvas_w, canvas_h)
+        view = self._view_rect(scene, shot, local, placements, canvas_w, canvas_h)
+        left, top, vw, vh = view
+        k = W / vw  # canvas units -> output pixels
+
+        def to_out(x, y):
+            return (x - left) * k, (y - top) * k
+
+        out = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+        # parallax: far layers follow the camera, near layers stay with the stage
+        cam_dx = (left + vw / 2) - canvas_w / 2
+        layer_w = canvas_w * 1.25
+        slack = (layer_w - canvas_w) / 2
+        for layer, speed in [("far", 0.25), ("mid", 0.6), ("near", 1.0)]:
+            shift = max(-slack, min(slack, cam_dx * (1.0 - speed)))
+            x0 = (canvas_w - layer_w) / 2 + shift
+            _blit(out, self._bg_layer(layer), (x0, 0, x0 + layer_w, canvas_h), view, k)
+        d = ImageDraw.Draw(out, "RGBA")
+        for p in placements:
+            sx0, sy0 = to_out(p["x"] - p["w"] / 2 + 6, p["ground_y"] - 4)
+            sx1, sy1 = to_out(p["x"] + p["w"] / 2 - 6, p["ground_y"] + 14)
+            if sx1 > 0 and sx0 < W and sy0 < H:
+                d.ellipse([sx0, sy0, sx1, sy1], fill=(0, 0, 0, 70))
+        for p in placements:
+            x0 = p["x"] - p["w"] / 2
+            _blit(out, p["sprite"], (x0, p["top"], x0 + p["w"], p["top"] + p["h"]), view, k)
+        # particles (stage coordinates, projected through the camera)
         rng = random.Random(frame_idx * 7 + scene["scene_number"] * 131)
-        d = ImageDraw.Draw(frame, "RGBA")
+        d = ImageDraw.Draw(out, "RGBA")
+        cw_i, ch_i = int(canvas_w), int(canvas_h)
         effects = [e.lower() for e in (scene.get("effects") or [])]
         if "petals" in effects:
-            for k in range(26):
-                px = (k * 173 + int(t * 60)) % canvas_w
-                py = (k * 97 + int(t * 90)) % canvas_h
-                d.ellipse([px, py, px + 14, py + 9], fill=(250, 180, 205, 200))
+            for i in range(26):
+                px, py = to_out((i * 173 + int(t * 60)) % cw_i, (i * 97 + int(t * 90)) % ch_i)
+                d.ellipse([px, py, px + 14 * k, py + 9 * k], fill=(250, 180, 205, 200))
         if "rain" in effects:
-            for k in range(70):
-                px = rng.randrange(canvas_w)
-                py = (rng.randrange(canvas_h) + int(t * 700)) % canvas_h
-                d.line([(px, py), (px - 4, py + 22)], fill=(180, 205, 240, 170), width=2)
+            for _ in range(70):
+                px, py = to_out(rng.randrange(cw_i),
+                                (rng.randrange(ch_i) + int(t * 700)) % ch_i)
+                d.line([(px, py), (px - 4 * k, py + 22 * k)], fill=(180, 205, 240, 170),
+                       width=max(1, round(2 * k)))
         if "fireflies" in effects:
-            for k in range(24):
-                px = int(canvas_w * (0.1 + 0.8 * ((k * 37) % 100) / 100) + math.sin(t + k) * 18)
-                py = int(canvas_h * (0.4 + 0.4 * ((k * 53) % 100) / 100) + math.cos(t * 1.3 + k) * 12)
-                d.ellipse([px, py, px + 7, py + 7], fill=(255, 240, 150, 230))
+            for i in range(24):
+                px, py = to_out(
+                    canvas_w * (0.1 + 0.8 * ((i * 37) % 100) / 100) + math.sin(t + i) * 18,
+                    canvas_h * (0.4 + 0.4 * ((i * 53) % 100) / 100) + math.cos(t * 1.3 + i) * 12)
+                d.ellipse([px, py, px + 7 * k, py + 7 * k], fill=(255, 240, 150, 230))
         if "sparkles" in effects:
-            for k in range(18):
-                px = rng.randrange(canvas_w)
-                py = rng.randrange(canvas_h // 2)
-                d.line([(px - 8, py), (px + 8, py)], fill=(255, 250, 200, 220), width=2)
-                d.line([(px, py - 8), (px, py + 8)], fill=(255, 250, 200, 220), width=2)
-        # camera crop
-        cw, ch = int(W / zoom * 1.2), int(H / zoom * 1.2)
-        cx = int(canvas_w / 2 + pan_x * W * 0.2)
-        cy = int(canvas_h / 2 + pan_y * H)
-        left = max(0, min(cx - cw // 2, canvas_w - cw))
-        top = max(0, min(cy - ch // 2, canvas_h - ch))
-        out = frame.crop((left, top, left + cw, top + ch)).resize((W, H), Image.LANCZOS)
+            for _ in range(18):
+                px, py = to_out(rng.randrange(cw_i), rng.randrange(ch_i // 2))
+                r = 8 * k
+                width = max(1, round(2 * k))
+                d.line([(px - r, py), (px + r, py)], fill=(255, 250, 200, 220), width=width)
+                d.line([(px, py - r), (px, py + r)], fill=(255, 250, 200, 220), width=width)
         # gentle vignette
-        vig = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        vd = ImageDraw.Draw(vig)
-        vd.rectangle([0, 0, W, 10], fill=(0, 0, 0, 60))
-        vd.rectangle([0, H - 10, W, H], fill=(0, 0, 0, 60))
-        out.alpha_composite(vig)
+        d.rectangle([0, 0, W, 10], fill=(0, 0, 0, 60))
+        d.rectangle([0, H - 10, W, H], fill=(0, 0, 0, 60))
         return out.convert("RGB")
 
     def render_scene(self, scene, timeline, out_path, work_dir,
-                     on_chunk=None, should_stop=None) -> Path:
+                     on_chunk=None, should_stop=None, shots=None) -> Path:
         require_ffmpeg()
         out_path = Path(out_path)
         work_dir = Path(work_dir)
@@ -207,7 +289,8 @@ class SceneAnimator:
                     chunk.unlink()
             if should_stop is not None and should_stop():
                 raise ResumeNeeded(f"runtime budget reached at frame {start}")
-            self._render_chunk(scene, timeline, duration, start, end, chunk)
+            self._render_chunk(scene, timeline, duration, start, end, chunk,
+                               shots or _single_shot(scene, duration))
             if on_chunk is not None:
                 on_chunk(end, total_frames)
         if len(chunks) == 1:
@@ -221,7 +304,7 @@ class SceneAnimator:
                             "-r", str(fps), str(out_path)], check=True)
         return out_path
 
-    def _render_chunk(self, scene, timeline, duration, start, end, chunk_path):
+    def _render_chunk(self, scene, timeline, duration, start, end, chunk_path, shots):
         fps = self.s.fps
         proc = subprocess.Popen(
             ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -230,7 +313,7 @@ class SceneAnimator:
              str(chunk_path)], stdin=subprocess.PIPE)
         try:
             for fi in range(start, end):
-                frame = self.render_frame(scene, timeline, fi / fps, duration, fi)
+                frame = self.render_frame(scene, timeline, fi / fps, duration, fi, shots)
                 proc.stdin.write(frame.tobytes())
         finally:
             proc.stdin.close()

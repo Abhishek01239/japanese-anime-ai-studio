@@ -145,6 +145,7 @@ tests/             unittest suite (unit + demo end-to-end + Blender)
 | ComfyUI SDXL/IP-Adapter/ControlNet workflows | Implemented; workflow graphs unit-tested. CPU-in-Actions mode added (setup script + model downloader + workflow steps). **Live generation pending** the first Actions run after the repo exists. |
 | Backgrounds (procedural layers / ComfyUI) | Implemented and tested (procedural). |
 | CPU animation (parallax, walk cycles, blink, lip movement, particles, camera) | Implemented and tested. |
+| Storyboard shots (wide / medium / close-up cuts timed to the dialogue audio) | Implemented and tested in the CPU animator; the Blender backend still renders one continuous shot per scene. |
 | Blender backend | Implemented; tested where Blender is installed (skipped in CI). |
 | OpenToonz | Package export implemented; render pending an OpenToonz install. |
 | Kokoro TTS character voices | Implemented with distinct persistent girl/boy/woman/man/elder/monster/villain/ghost/animal/narrator voices; Piper/espeak remain fallbacks. Voice cleanup uses Kokoro native speed only (no harsh pitch shifting), 48 kHz resampling, compression, music ducking and limiting to prevent cracking/clipping. |
