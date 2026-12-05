@@ -55,7 +55,12 @@ The default Actions route costs nothing: no GPU, no paid API. Per character:
    the face, which is refined and then repainted into expressions (happy,
    surprised, determined, sad, angry), closed eyes and an open mouth. The
    eye and mouth masks are measured from the drawn face (skin outline, lash
-   line, chin) rather than guessed from the detector box. Only the masked
+   line, chin) rather than guessed from the detector box. Before each edit
+   the target shapes are roughly drawn onto the face (closed lids, smiles,
+   open mouths, slanted lids) and the model redraws them in style, so
+   expressions read strongly; a blink that still comes out open falls back
+   to the drawn closed lids. Set `comfyui_expression_guides` to false to
+   turn this off. Only the masked
    face pixels change, so the body is identical in every frame
    and the character can never drift off-model mid-shot.
 5. **Animation.** The CPU animator shows the expression for each line,
