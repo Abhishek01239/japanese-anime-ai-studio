@@ -37,25 +37,28 @@ from characters.consistency_manager import file_sha256
 from engine.task_manager import ResumeNeeded
 from image_generation.image_validator import validate_image
 
-PIPELINE_VERSION = "cutout-v1"
+PIPELINE_VERSION = "cutout-v2"
 REFERENCE_EXTS = (".png", ".webp", ".jpg", ".jpeg")
 MAX_SPRITE_HEIGHT = 2400
 
 QUALITY_TAGS = "masterpiece, best quality, very aesthetic, absurdres"
 NEGATIVE = ("nsfw, lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, "
             "fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, "
-            "signature, watermark, username, blurry, artist name, 3d, realistic")
+            "signature, watermark, username, blurry, artist name, 3d, realistic, "
+            "symbol-shaped pupils")
 FULL_BODY_NEGATIVE = NEGATIVE + ", multiple views, character sheet, out of frame, close-up"
 
 # expression -> (prompt tags, face region repainted, denoise)
+# Only the eyes and mouth are repainted, so the face shape and outline stay
+# locked; the strength is high enough for SDXL to visibly change them.
 EXPRESSION_EDITS = {
-    "happy": ("smile, open mouth, happy", "face", 0.55),
-    "surprised": ("surprised, wide-eyed, open mouth", "face", 0.55),
-    "determined": ("serious, v-shaped eyebrows, closed mouth", "face", 0.55),
-    "sad": ("sad, frown, teary eyes", "face", 0.55),
-    "angry": ("angry, v-shaped eyebrows, clenched teeth", "face", 0.55),
-    "curious": ("curious, raised eyebrows, parted lips", "face", 0.5),
-    "warm": ("gentle smile, closed mouth", "face", 0.45),
+    "happy": ("smile, open mouth, happy", "features", 0.68),
+    "surprised": ("surprised, wide-eyed, open mouth", "features", 0.68),
+    "determined": ("serious, v-shaped eyebrows, closed mouth", "features", 0.68),
+    "sad": ("sad, frown, teary eyes", "features", 0.68),
+    "angry": ("angry, v-shaped eyebrows, clenched teeth", "features", 0.68),
+    "curious": ("curious, raised eyebrows, parted lips", "features", 0.62),
+    "warm": ("gentle smile, closed mouth", "features", 0.58),
 }
 KEY_EXPRESSIONS = ["happy", "surprised", "determined", "sad", "angry"]
 # overlays animate on top of any expression: eyes for blinks, mouth for speech

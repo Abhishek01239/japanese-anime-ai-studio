@@ -82,6 +82,30 @@ def _silhouette_estimate(img: Image.Image) -> tuple[int, int, int, int]:
     return cx - size // 2, y, size, size
 
 
+def _recentre_on_skin(img: Image.Image, face: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """Shift a face box sideways onto the skin it should cover.
+
+    The cascade box drifts toward the hair on three-quarter views. Skin is
+    the light, warm, low-saturation area (hair, scarves and the white
+    background are excluded), so its centre marks where the face really is.
+    """
+    x, y, w, h = face
+    x0, x1 = max(0, x - w // 4), min(img.width, x + w + w // 4)
+    y0, y1 = max(0, y + h // 4), min(img.height, y + h)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return face
+    rgba = np.asarray(img.convert("RGBA").crop((x0, y0, x1, y1))).astype(int)
+    r, g, b, a = rgba[..., 0], rgba[..., 1], rgba[..., 2], rgba[..., 3]
+    skin = ((a > 128) & (r > 150) & (g > 100) & (b > 70) & (r >= g) & (g >= b)
+            & (r - g < 70) & (r - b > 15) & (r + g + b < 735))
+    if skin.sum() < 0.08 * w * h:
+        return face
+    cx = x0 + float(np.nonzero(skin)[1].mean())
+    shift = int(round(cx - (x + w / 2)))
+    shift = max(-w // 4, min(w // 4, shift))  # a nudge, never a different face
+    return x + shift, y, w, h
+
+
 def detect_face(img: Image.Image, model_dir: str | Path = "models/face_detect",
                 download: bool = True) -> tuple[tuple[int, int, int, int], str]:
     """Return ((x, y, w, h), method) for the main face of a full-body image."""
@@ -89,7 +113,8 @@ def detect_face(img: Image.Image, model_dir: str | Path = "models/face_detect",
     if faces:
         # the head of a standing figure is in the top third; prefer the largest there
         top_faces = [f for f in faces if f[1] + f[3] / 2 < img.height * 0.35] or faces
-        return max(top_faces, key=lambda f: f[2] * f[3]), "lbpcascade_animeface"
+        best = max(top_faces, key=lambda f: f[2] * f[3])
+        return _recentre_on_skin(img, best), "lbpcascade_animeface"
     return _silhouette_estimate(img), "silhouette"
 
 
@@ -110,7 +135,13 @@ def region_mask(size: tuple[int, int], face: tuple[int, int, int, int], region: 
 
     `face` is in source-image coordinates; `offset` is subtracted so the mask
     can be built for a crop. `feather` is relative to the face size.
+    "features" is the eyes and mouth together (an expression change that
+    keeps the face shape and outline).
     """
+    if region == "features":
+        eyes = region_mask(size, face, "eyes", offset, feather)
+        mouth = region_mask(size, face, "mouth", offset, feather)
+        return Image.fromarray(np.maximum(np.asarray(eyes), np.asarray(mouth)))
     x, y, w, h = face
     fx0, fy0, fx1, fy1 = REGIONS[region]
     ox, oy = offset
