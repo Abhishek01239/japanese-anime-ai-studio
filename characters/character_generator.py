@@ -37,7 +37,7 @@ from characters.consistency_manager import file_sha256
 from engine.task_manager import ResumeNeeded
 from image_generation.image_validator import validate_image
 
-PIPELINE_VERSION = "cutout-v2"
+PIPELINE_VERSION = "cutout-v3"
 REFERENCE_EXTS = (".png", ".webp", ".jpg", ".jpeg")
 MAX_SPRITE_HEIGHT = 2400
 
@@ -52,19 +52,19 @@ FULL_BODY_NEGATIVE = NEGATIVE + ", multiple views, character sheet, out of frame
 # Only the eyes and mouth are repainted, so the face shape and outline stay
 # locked; the strength is high enough for SDXL to visibly change them.
 EXPRESSION_EDITS = {
-    "happy": ("smile, open mouth, happy", "features", 0.68),
-    "surprised": ("surprised, wide-eyed, open mouth", "features", 0.68),
-    "determined": ("serious, v-shaped eyebrows, closed mouth", "features", 0.68),
-    "sad": ("sad, frown, teary eyes", "features", 0.68),
-    "angry": ("angry, v-shaped eyebrows, clenched teeth", "features", 0.68),
-    "curious": ("curious, raised eyebrows, parted lips", "features", 0.62),
-    "warm": ("gentle smile, closed mouth", "features", 0.58),
+    "happy": ("smile, open mouth, happy", "features", 0.78),
+    "surprised": ("surprised, wide-eyed, open mouth", "features", 0.78),
+    "determined": ("serious, v-shaped eyebrows, closed mouth", "features", 0.78),
+    "sad": ("sad, frown, teary eyes", "features", 0.78),
+    "angry": ("angry, v-shaped eyebrows, clenched teeth", "features", 0.78),
+    "curious": ("curious, raised eyebrows, parted lips", "features", 0.72),
+    "warm": ("gentle smile, closed mouth", "features", 0.68),
 }
 KEY_EXPRESSIONS = ["happy", "surprised", "determined", "sad", "angry"]
 # overlays animate on top of any expression: eyes for blinks, mouth for speech
 OVERLAY_EDITS = {
-    "eyes_closed": ("closed eyes, closed mouth", "eyes", 0.85),
-    "mouth_open": ("open mouth, talking", "mouth", 0.72),
+    "eyes_closed": ("closed eyes, closed mouth", "eyes", 0.92),
+    "mouth_open": ("open mouth, talking", "mouth", 0.85),
 }
 # extra negatives that push an edit away from the neutral face it starts from
 EDIT_NEGATIVES = {"eyes_closed": "open eyes", "mouth_open": "closed mouth"}

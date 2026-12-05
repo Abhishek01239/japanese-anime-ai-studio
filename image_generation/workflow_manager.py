@@ -46,6 +46,11 @@ def build_face_edit_workflow(positive, negative, checkpoint, image, mask, seed,
     wf["12"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["10", 0], "vae": ["4", 2]}}
     wf["13"] = {"class_type": "SetLatentNoiseMask",
                 "inputs": {"samples": ["12", 0], "mask": ["11", 0]}}
+    # Differential Diffusion (core node) makes the soft mask edge a gradual
+    # change instead of a hard one, so repainted eyes/mouths blend into the
+    # untouched face rather than ghosting over it.
+    wf["14"] = {"class_type": "DifferentialDiffusion", "inputs": {"model": ["4", 0]}}
+    wf["3"]["inputs"]["model"] = ["14", 0]
     wf["3"]["inputs"]["latent_image"] = ["13", 0]
     wf["3"]["inputs"]["denoise"] = denoise
     return wf
