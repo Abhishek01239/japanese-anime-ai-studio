@@ -46,6 +46,19 @@ def fast_settings(td, **extra):
                                     "comfyui_face_size": 256, **extra})
 
 
+def drawn_face() -> Image.Image:
+    """Skin-coloured face whose chin ends well above the detector box bottom."""
+    img = Image.new("RGBA", (400, 400), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.ellipse([110, 60, 290, 280], fill=(245, 215, 190, 255))
+    d.rectangle([100, 40, 300, 100], fill=(30, 25, 40, 255))      # bangs
+    for ex in (140, 220):
+        d.ellipse([ex, 150, ex + 40, 185], fill=(40, 60, 120, 255))  # eyes
+        d.line([ex - 4, 150, ex + 44, 150], fill=(10, 10, 10, 255), width=5)
+    d.line([185, 240, 215, 240], fill=(120, 40, 40, 255), width=3)  # mouth
+    return img
+
+
 class FakeComfy:
     """Stands in for ComfyUI: returns a tinted copy of the uploaded image."""
 
@@ -125,15 +138,7 @@ class TestFaceRegions(unittest.TestCase):
         self.assertFalse(filled[0, 0])
 
     def test_feature_masks_follow_the_drawn_face(self):
-        # skin-coloured face whose chin ends well above the detector box bottom
-        img = Image.new("RGBA", (400, 400), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        d.ellipse([110, 60, 290, 280], fill=(245, 215, 190, 255))
-        d.rectangle([100, 40, 300, 100], fill=(30, 25, 40, 255))      # bangs
-        for ex in (140, 220):
-            d.ellipse([ex, 150, ex + 40, 185], fill=(40, 60, 120, 255))  # eyes
-            d.line([ex - 4, 150, ex + 44, 150], fill=(10, 10, 10, 255), width=5)
-        d.line([185, 240, 215, 240], fill=(120, 40, 40, 255), width=3)  # mouth
+        img = drawn_face()
         m = feature_masks(img, (100, 40, 200, 320))
         self.assertIsNotNone(m)
         eyes, mouth = np.asarray(m["eyes"]), np.asarray(m["mouth"])
@@ -142,6 +147,21 @@ class TestFaceRegions(unittest.TestCase):
         self.assertGreater(mouth[240, 200], 200)
         self.assertLess(mouth[167, 160], 60)
         self.assertLess(mouth[330, 200], 30)  # nothing below the chin
+
+    def test_guides_close_the_eyes_and_open_the_mouth(self):
+        from image_generation.face_guides import eyes_closed_score, paint_guide
+        from image_generation.face_regions import face_geometry
+        img = drawn_face()
+        g = face_geometry(img, (100, 40, 200, 320))
+        self.assertEqual(len(g["eyes"]), 2)
+        self.assertLess(eyes_closed_score(img, g), 0.5)
+        shut = paint_guide(img, g, "eyes_closed")
+        self.assertGreater(eyes_closed_score(shut, g), 0.9)
+        talk = np.asarray(paint_guide(img, g, "mouth_open")).astype(int)
+        cx, cy = (int(v) for v in g["mouth_centre"])
+        self.assertLess(talk[cy, cx].sum(), 400)  # dark open mouth where skin was
+        # nothing is painted outside the face
+        self.assertEqual(np.asarray(shut)[5, 5].tolist(), np.asarray(img.convert("RGB"))[5, 5].tolist())
 
     def test_feature_masks_give_up_without_skin(self):
         img = Image.new("RGBA", (200, 200), (20, 20, 20, 255))

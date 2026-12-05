@@ -78,6 +78,8 @@ class Settings:
     comfyui_upscale: bool = True
     comfyui_upscale_model: str = "RealESRGAN_x4plus_anime_6B.pth"
     comfyui_turnaround: bool = False  # side/back views via IP-Adapter (extra models)
+    # draw rough eye/mouth shapes before each face edit so expressions read strongly
+    comfyui_expression_guides: bool = True
     character_reference_dir: str = "assets/characters"
     rembg_model_dir: str = "models/rembg"
     face_model_dir: str = "models/face_detect"

@@ -166,16 +166,23 @@ def _row_span(mask: np.ndarray) -> np.ndarray:
     return out
 
 
-def feature_masks(img: Image.Image, face: tuple[int, int, int, int],
-                  feather: float = 0.035) -> dict[str, Image.Image] | None:
-    """Face, eye and mouth masks (full image size, L) measured from the face itself.
+def _clusters(idx: np.ndarray, gap: int) -> list[np.ndarray]:
+    """Split sorted indices into runs separated by more than `gap`."""
+    if idx.size == 0:
+        return []
+    cuts = np.where(np.diff(idx) > gap)[0] + 1
+    return np.split(idx, cuts)
+
+
+def face_geometry(img: Image.Image, face: tuple[int, int, int, int]) -> dict | None:
+    """Measure the drawn face: outline, eye line, each eye, mouth and chin.
 
     The face is the largest skin area near the detector box (the box itself
     drifts and often runs past the chin on three-quarter views). The eye
     line is the lowest band of dark lines (lashes, pupils) inside the face
-    outline; the mouth sits between that band and the chin. Returns None
-    when the face cannot be measured; callers then fall back to fixed
-    fractions of the box.
+    outline; each eye is a run of non-skin columns along it; the mouth sits
+    between the eyes and the chin. All boxes are (x0, y0, x1, y1) in image
+    coordinates. Returns None when the face cannot be measured.
     """
     x, y, w, h = face
     x0, y0 = max(0, x - w // 6), max(0, y)
@@ -204,7 +211,8 @@ def feature_masks(img: Image.Image, face: tuple[int, int, int, int],
     fh = chin - top + 1
     # eye line: rows dense with dark pixels inside the outline, upper 70%
     lum = rgba[..., :3].astype(int).mean(axis=2)
-    dark = outline & ~skin & (lum < 120) & (rgba[..., 3] > 128)
+    opaque = rgba[..., 3] > 128
+    dark = outline & ~skin & (lum < 120) & opaque
     density = dark.sum(axis=1) / np.maximum(widths, 1)
     zone_lo, zone_hi = top + int(0.15 * fh), top + int(0.72 * fh)
     zone = density[zone_lo:zone_hi]
@@ -226,30 +234,109 @@ def feature_masks(img: Image.Image, face: tuple[int, int, int, int],
         return None
     band = outline[int(e_top):int(e_bot) + 1].any(axis=0)
     cols = np.nonzero(band)[0]
-    eye_box = [cols[0], e_top, cols[-1], e_bot]
+    face_w = cols[-1] - cols[0] + 1
+    # individual eyes: runs of columns along the eye line holding non-skin pixels
+    rt, rb = max(top, eye_top - 1), min(chin, int(e_bot))
+    eye_px = outline & ~skin & opaque
+    eye_px[:rt] = False
+    eye_px[rb + 1:] = False
+    counts = eye_px.sum(axis=0)
+    runs = _clusters(np.where(counts >= 2)[0], max(1, int(0.03 * face_w)))
+    runs = [r for r in runs if r.size >= 0.07 * face_w]
+    runs = sorted(sorted(runs, key=lambda r: -counts[r].sum())[:2], key=lambda r: r[0])
+    eyes = []
+    not_skin = ~_skin(rgba) & opaque
+    for r in runs:
+        c0, c1 = int(r[0]), int(r[-1]) + 1
+        rws = np.where(eye_px[:, c0:c1].any(axis=1))[0]
+        a, b = int(rws[0]), int(rws[-1])
+        # the dark band can be just one lash line: grow up/down while the rows
+        # are still mostly eye (iris, white, lashes), up to a plausible height
+        limit = int(0.75 * (c1 - c0))
+        while a > top and b - a < limit and not_skin[a - 1, c0:c1].mean() >= 0.3:
+            a -= 1
+        while b < chin and b - a < limit and not_skin[b + 1, c0:c1].mean() >= 0.3:
+            b += 1
+        eyes.append((float(c0), float(a), float(c1), float(b + 1)))
+    if len(eyes) == 2:
+        # a run can swallow side hair or shadow at the face edge: trim the outer
+        # side of an eye much wider than the other (3/4 views differ less)
+        wa, wb = eyes[0][2] - eyes[0][0], eyes[1][2] - eyes[1][0]
+        if wb > 1.45 * wa:
+            e = eyes[1]
+            eyes[1] = (e[0], e[1], e[0] + 1.25 * wa, e[3])
+        elif wa > 1.45 * wb:
+            e = eyes[0]
+            eyes[0] = (e[2] - 1.25 * wb, e[1], e[2], e[3])
     low = outline[int(e_bot):chin + 1].any(axis=0)
     lcols = np.nonzero(low)[0]
     mid = (lcols[0] + lcols[-1]) / 2
+    if len(eyes) == 2:  # three-quarter views: the mouth sits under the gap between the eyes
+        mid = 0.5 * mid + 0.5 * (eyes[0][2] + eyes[1][0]) / 2
     span = lcols[-1] - lcols[0] + 1
     m_top = e_bot + 0.38 * (chin - e_bot)
     m_bot = e_bot + 0.88 * (chin - e_bot)
-    mouth_box = [mid - 0.24 * span, m_top, mid + 0.24 * span, m_bot]
+    cheeks = skin.copy()
+    cheeks[:int(e_bot)] = False
+    cheeks[chin + 1:] = False
+    skin_rgb = (np.median(rgba[cheeks][:, :3], axis=0) if cheeks.sum() > 4
+                else np.median(rgba[skin][:, :3], axis=0))
+    line_rgb = (np.percentile(rgba[dark][:, :3], 10, axis=0) if dark.sum() > 4
+                else np.array([30, 20, 25]))
 
-    def to_full(arr_or_box):
-        if isinstance(arr_or_box, np.ndarray):
-            m = Image.fromarray(arr_or_box.astype(np.uint8) * 255, "L")
-        else:
-            m = Image.new("L", small.size, 0)
-            ImageDraw.Draw(m).ellipse([float(v) for v in arr_or_box], fill=255)
-        m = m.resize(region.size, Image.BILINEAR)
-        full = Image.new("L", img.size, 0)
+    def full(box):
+        return tuple(float(v * step + o) for v, o in zip(box, (x0, y0, x0, y0)))
+
+    return {
+        "small": small, "region": (x0, y0, x1, y1), "step": step,
+        "outline": outline, "eye_pixels": eye_px,
+        "top": top * step + y0, "chin": chin * step + y0,
+        "eye_box": full((cols[0], e_top, cols[-1] + 1, e_bot)),
+        "eyes": [full(e) for e in eyes],
+        "mouth_box": full((mid - 0.24 * span, m_top, mid + 0.24 * span, m_bot)),
+        "mouth_centre": (float(mid * step + x0), float((e_bot + 0.62 * (chin - e_bot)) * step + y0)),
+        "face_width": float(face_w * step),
+        "skin_rgb": tuple(int(v) for v in skin_rgb),
+        "line_rgb": tuple(int(v) for v in line_rgb),
+    }
+
+
+def _small_to_full(img_size, geom, arr_or_box) -> Image.Image:
+    x0, y0, x1, y1 = geom["region"]
+    small = geom["small"]
+    if isinstance(arr_or_box, np.ndarray):
+        m = Image.fromarray(arr_or_box.astype(np.uint8) * 255, "L")
+        m = m.resize((x1 - x0, y1 - y0), Image.BILINEAR)
+        full = Image.new("L", img_size, 0)
         full.paste(m, (x0, y0))
         return full
+    full = Image.new("L", img_size, 0)
+    ImageDraw.Draw(full).ellipse([float(v) for v in arr_or_box], fill=255)
+    return full
 
-    face_arr = np.asarray(Image.fromarray(outline.astype(np.uint8) * 255)
+
+def feature_masks(img: Image.Image, face: tuple[int, int, int, int],
+                  feather: float = 0.035, geom: dict | None = None) -> dict[str, Image.Image] | None:
+    """Face, eye and mouth masks (full image size, L) measured from the face itself.
+
+    Returns None when the face cannot be measured; callers then fall back to
+    fixed fractions of the box.
+    """
+    geom = geom or face_geometry(img, face)
+    if geom is None:
+        return None
+    face_arr = np.asarray(Image.fromarray(geom["outline"].astype(np.uint8) * 255)
                           .filter(ImageFilter.MaxFilter(3))) > 0
-    radius = max(1.0, feather * fh * step)
-    out = {"face": to_full(face_arr), "eyes": to_full(eye_box), "mouth": to_full(mouth_box)}
+    fh = geom["chin"] - geom["top"]
+    radius = max(1.0, feather * fh)
+    eyes = _small_to_full(img.size, geom, geom["eye_box"])
+    d = ImageDraw.Draw(eyes)
+    for ex0, ey0, ex1, ey1 in geom["eyes"]:  # each eye in full, lashes to lower lid
+        px, py = 0.22 * (ex1 - ex0), 0.35 * (ey1 - ey0)
+        d.ellipse([ex0 - px, ey0 - py, ex1 + px, ey1 + py], fill=255)
+    out = {"face": _small_to_full(img.size, geom, face_arr),
+           "eyes": eyes,
+           "mouth": _small_to_full(img.size, geom, geom["mouth_box"])}
     out = {k: v.filter(ImageFilter.GaussianBlur(radius)) for k, v in out.items()}
     out["features"] = Image.fromarray(np.maximum(np.asarray(out["eyes"]),
                                                  np.asarray(out["mouth"])))

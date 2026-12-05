@@ -37,7 +37,7 @@ from characters.consistency_manager import file_sha256
 from engine.task_manager import ResumeNeeded
 from image_generation.image_validator import validate_image
 
-PIPELINE_VERSION = "cutout-v4"
+PIPELINE_VERSION = "cutout-v5"
 REFERENCE_EXTS = (".png", ".webp", ".jpg", ".jpeg")
 MAX_SPRITE_HEIGHT = 2400
 
@@ -68,6 +68,24 @@ OVERLAY_EDITS = {
 }
 # extra negatives that push an edit away from the neutral face it starts from
 EDIT_NEGATIVES = {"eyes_closed": "open eyes", "mouth_open": "closed mouth"}
+# Guided edits start from rough shapes drawn onto the face (face_guides), so
+# a lower strength keeps those shapes while redrawing them in style; the
+# weighted tags keep the sampler from drifting back to the neutral face.
+GUIDED_EDITS = {
+    "happy": ("(smile:1.3), (open mouth:1.2), (closed eyes:1.2), happy, ^_^", 0.6),
+    "surprised": ("(surprised:1.3), (wide-eyed:1.2), (open mouth:1.2), small pupils", 0.6),
+    "determined": ("(serious:1.3), (v-shaped eyebrows:1.2), half-closed eyes, closed mouth",
+                   0.58),
+    "sad": ("(sad:1.3), (frown:1.2), downturned eyes, (tears:1.1)", 0.6),
+    "angry": ("(angry:1.3), (v-shaped eyebrows:1.3), (open mouth:1.2), clenched teeth, glaring",
+              0.6),
+    "curious": ("(curious:1.2), raised eyebrows, parted lips", 0.55),
+    "warm": ("(gentle smile:1.2), closed eyes, closed mouth", 0.55),
+    "eyes_closed": ("(closed eyes:1.4), closed mouth, sleeping", 0.5),
+    "mouth_open": ("(open mouth:1.4), talking", 0.55),
+}
+# a blink whose eye area is less skin than this is redone from the guide
+BLINK_CLOSED_SCORE = 0.75
 STILL_POSES = ["idle", "walk_a", "walk_b", "run", "point", "wave"]
 
 
@@ -281,8 +299,9 @@ class _Comfy:
 
 
 def _generate_with_comfy(profile, base, settings, client, reference, should_stop, log) -> dict:
-    from image_generation.face_regions import (detect_face, face_crop_box, feature_masks,
-                                               region_mask)
+    from image_generation.face_guides import eyes_closed_score, paint_guide
+    from image_generation.face_regions import (detect_face, face_crop_box, face_geometry,
+                                               feature_masks, region_mask)
     from image_generation.workflow_manager import (build_face_edit_workflow,
                                                    build_txt2img_workflow,
                                                    build_upscale_workflow)
@@ -359,8 +378,12 @@ def _generate_with_comfy(profile, base, settings, client, reference, should_stop
 
     # eye/mouth masks measured from the face (skin outline, lash line, chin);
     # fixed fractions of the detector box when the face cannot be measured
-    measured = feature_masks(cutout, face)
-    comfy.log(f"face masks: {'measured' if measured else 'box fractions'}")
+    geom = face_geometry(cutout, face)
+    measured = feature_masks(cutout, face, geom=geom)
+    guided = geom is not None and bool(geom["eyes"]) and getattr(
+        settings, "comfyui_expression_guides", True)
+    comfy.log(f"face masks: {'measured' if measured else 'box fractions'}"
+              f"{', guided edits' if guided else ''}")
 
     def crop_mask(region: str) -> Image.Image:
         if measured is not None and region in measured:
@@ -399,20 +422,41 @@ def _generate_with_comfy(profile, base, settings, client, reference, should_stop
     neutral_white = _paste(white, neutral_face, crop, refine_mask)
     neutral_body = _with_alpha(neutral_white, alpha)
     neutral_crop = neutral_white.crop(crop)
+    if guided:  # measure the refined face the guides are drawn on
+        geom = face_geometry(neutral_body, face) or geom
 
     expr_set = getattr(settings, "comfyui_expression_set", "key")
     expressions = (list(EXPRESSION_EDITS) if expr_set == "full"
                    else KEY_EXPRESSIONS if expr_set == "key" else [])
     faces = {"neutral": neutral_face}
+    guides = {}
+
+    def edit(name: str, tags: str, region: str, denoise: float, label: str,
+             negative: str = NEGATIVE) -> Image.Image:
+        if not guided:
+            return run_face_edit(work / f"face_{name}.png", neutral_crop, tags, region,
+                                 denoise, label, negative)
+        # start from the rough shapes drawn onto the face (see face_guides)
+        guides[name] = paint_guide(neutral_white, geom, name).crop(crop)
+        g_tags, g_denoise = GUIDED_EDITS[name]
+        return run_face_edit(work / f"face_{name}_guided.png", guides[name], g_tags, region,
+                             g_denoise, label, negative)
+
     for expr in expressions:
         tags, region, denoise = EXPRESSION_EDITS[expr]
-        faces[expr] = run_face_edit(work / f"face_{expr}.png", neutral_crop, tags, region,
-                                    denoise, f"{expr} expression")
+        faces[expr] = edit(expr, tags, region, denoise, f"{expr} expression")
     overlays = {}
     for name, (tags, region, denoise) in OVERLAY_EDITS.items():
-        faces[name] = run_face_edit(work / f"face_{name}.png", neutral_crop, tags, region,
-                                    denoise, name.replace("_", " "),
-                                    negative=f"{EDIT_NEGATIVES[name]}, {NEGATIVE}")
+        faces[name] = edit(name, tags, region, denoise, name.replace("_", " "),
+                           negative=f"{EDIT_NEGATIVES[name]}, {NEGATIVE}")
+    if guided:
+        # a blink must read as fully shut: if the sampler reopened the eyes,
+        # use the drawn closed lids instead
+        test = _paste(neutral_white, faces["eyes_closed"], crop, crop_mask("eyes"))
+        score = eyes_closed_score(_with_alpha(test, alpha), geom)
+        if score < BLINK_CLOSED_SCORE:
+            comfy.log(f"blink came out open (score {score:.2f}); using the drawn lids")
+            faces["eyes_closed"] = guides["eyes_closed"].convert("RGBA")
 
     # 5) assemble animation assets (cheap; rebuilt every run from cached crops)
     _write_still_body(base, neutral_body)
