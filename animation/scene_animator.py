@@ -16,26 +16,42 @@ interrupted run resumes from the last completed chunk.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import random
 import subprocess
+import wave
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from animation.camera_manager import camera_path
+from engine.task_manager import ResumeNeeded  # noqa: F401  (re-exported)
 from video_editor.ffmpeg_engine import duration_seconds, require_ffmpeg
 
 EMOTION_MAP = {
     "happy": "happy", "excited": "happy", "warm": "warm", "joyful": "happy",
     "surprised": "surprised", "shocked": "surprised", "curious": "curious",
-    "determined": "determined", "angry": "determined", "sad": "neutral",
+    "determined": "determined", "angry": "angry", "sad": "sad",
     "calm": "neutral", "neutral": "neutral", "scared": "surprised",
 }
+# when a character has no image for an expression, use the closest one it has
+EXPRESSION_FALLBACK = {"angry": "determined", "sad": "neutral", "curious": "neutral",
+                       "warm": "happy", "happy": "neutral", "surprised": "neutral",
+                       "determined": "neutral"}
+MOUTH_RATE = 12       # mouth shape changes per second (anime animates mouths on twos)
+MOUTH_THRESHOLD = 0.35  # fraction of the line's loud level that opens the mouth
+BLINK_SECONDS = 0.13
 CHUNK_FRAMES = 240
 # framing -> (zoom relative to the full stage, vertical aim as a fraction of
 # the subject's height from the top of the sprite)
 FRAMING = {"close-up": (2.3, 0.26), "medium": (1.5, 0.38)}
+WAIST_UP = (2.0, 0.32)
+# with a detected face: framing -> (view height in face heights,
+# view centre below the face centre in face heights)
+FACE_FRAMING = {"close-up": (3.6, 0.7), "medium": (7.0, 2.2)}
 
 
 def _ease(x: float) -> float:
@@ -78,8 +94,6 @@ def _blit(out: Image.Image, img: Image.Image, rect, view, k: float) -> None:
     out.alpha_composite(piece, (dx0, dy0))
 
 
-class ResumeNeeded(RuntimeError):
-    """Raised when the runtime budget is hit mid-render; checkpoint first."""
 
 
 def _load_sprite(char_dir: Path, kind: str, name: str) -> Image.Image | None:
@@ -87,13 +101,53 @@ def _load_sprite(char_dir: Path, kind: str, name: str) -> Image.Image | None:
     if kind == "pose":
         candidates = [char_dir / "poses" / f"{name}.png"]
     elif kind == "expr":
-        candidates = [char_dir / "expressions" / f"{name}.png", char_dir / "front.png"]
+        seen = set()
+        expr = name
+        while expr and expr not in seen:
+            seen.add(expr)
+            candidates.append(char_dir / "expressions" / f"{expr}.png")
+            expr = EXPRESSION_FALLBACK.get(expr)
+        candidates += [char_dir / "expressions" / "neutral.png", char_dir / "front.png"]
+    elif kind == "overlay":
+        candidates = [char_dir / "overlays" / f"{name}.png"]
     else:
         candidates = [char_dir / f"{name}.png"]
     for c in candidates:
         if c.exists():
             return Image.open(c).convert("RGBA")
     return None
+
+
+def _wav_envelope(path) -> np.ndarray | None:
+    """Loudness of a dialogue line at MOUTH_RATE steps, normalised to its loud level.
+
+    Returns None for unreadable or silent placeholder audio, so the caller
+    can fall back to a steady mouth flap.
+    """
+    try:
+        with wave.open(str(path), "rb") as w:
+            rate, channels, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+            raw = w.readframes(w.getnframes())
+    except Exception:
+        return None
+    if width != 2:
+        return None
+    samples = np.frombuffer(raw, dtype=np.int16).astype(np.float32)
+    if channels > 1:
+        samples = samples[: len(samples) // channels * channels].reshape(-1, channels).mean(axis=1)
+    hop = max(1, rate // MOUTH_RATE)
+    steps = len(samples) // hop
+    if steps == 0:
+        return None
+    rms = np.sqrt((samples[: steps * hop].reshape(steps, hop) ** 2).mean(axis=1))
+    loud = float(np.percentile(rms, 95))
+    if loud < 60:  # effectively silence
+        return None
+    return rms / loud
+
+
+def _name_seed(name: str) -> int:
+    return int(hashlib.sha256(name.encode()).hexdigest()[:8], 16)
 
 
 class SceneAnimator:
@@ -104,15 +158,62 @@ class SceneAnimator:
         self.bg = background
         self._sprite_cache: dict = {}
         self._bg_cache: dict = {}
+        self._rig_cache: dict = {}
+        self._env_cache: dict = {}
 
     def _sprite(self, name, kind, sprite_name):
         key = (name, kind, sprite_name)
         if key not in self._sprite_cache:
             img = _load_sprite(Path(self.characters[name]["dir"]), kind, sprite_name)
-            if img is None:
+            if img is None and kind != "overlay":
                 img = _load_sprite(Path(self.characters[name]["dir"]), "view", "front")
             self._sprite_cache[key] = img
         return self._sprite_cache[key]
+
+    def _composed(self, name, kind, sprite_name, overlays: tuple):
+        """Sprite with eye/mouth overlays applied (cached per combination)."""
+        base = self._sprite(name, kind, sprite_name)
+        layers = [o for o in overlays if self._sprite(name, "overlay", o) is not None]
+        if base is None or not layers:
+            return base
+        key = (name, kind, sprite_name, tuple(layers))
+        if key not in self._sprite_cache:
+            img = base.copy()
+            for o in layers:
+                overlay = self._sprite(name, "overlay", o)
+                if overlay.size == img.size:
+                    img.alpha_composite(overlay)
+            self._sprite_cache[key] = img
+        return self._sprite_cache[key]
+
+    def _rig(self, name) -> dict:
+        if name not in self._rig_cache:
+            path = Path(self.characters[name]["dir"]) / "rig.json"
+            try:
+                self._rig_cache[name] = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                self._rig_cache[name] = {}
+        return self._rig_cache[name]
+
+    def _mouth_open(self, line, t) -> bool:
+        wav = line.get("wav")
+        if wav not in self._env_cache:
+            self._env_cache[wav] = _wav_envelope(wav) if wav else None
+        env = self._env_cache[wav]
+        if env is None:
+            return int(t * 6) % 2 == 0  # no usable audio: steady flap
+        i = int((t - line["start"]) * MOUTH_RATE)
+        return 0 <= i < len(env) and env[i] > MOUTH_THRESHOLD
+
+    @staticmethod
+    def _blinking(name, t) -> bool:
+        """Each character blinks on its own irregular schedule (2.6-4.8 s apart)."""
+        seed = _name_seed(name)
+        period = 2.6 + (seed % 100) / 100 * 2.2
+        shifted = t + (seed % 997) / 997 * period
+        cycle = int(shifted // period)
+        jitter = ((cycle * 7919 + seed) % 100) / 100 * (period - BLINK_SECONDS - 0.2)
+        return jitter <= shifted % period < jitter + BLINK_SECONDS
 
     def _bg_layer(self, layer):
         if layer not in self._bg_cache:
@@ -137,20 +238,33 @@ class SceneAnimator:
             base_x = canvas_w * (0.5 + (i - (n - 1) / 2) * 0.34)
             speaking = line is not None and line["speaker"] == name
             emotion = EMOTION_MAP.get((line or {}).get("emotion", "neutral"), "neutral") if speaking else "neutral"
-            blinking = (t % 3.1) < 0.12
+            blinking = self._blinking(name, t)
+            mouth_open = speaking and self._mouth_open(line, t)
+            cutout = self._rig(name).get("kind") == "cutout"
+            walking = action in ("walk", "run")
             x = base_x
             bob = 0
-            if action in ("walk", "run"):
+            breath = 1.0
+            if walking:
                 x = canvas_w * (0.18 + 0.64 * progress) + (i - (n - 1) / 2) * canvas_w * 0.2
                 phase = int(t * (2.2 if action == "walk" else 3.6)) % 2
-                pose = "walk_a" if phase == 0 else "walk_b"
-                if action == "run":
-                    pose = "run"
                 bob = -6 if phase == 0 else 2
+            else:
+                # slow breathing loop, offset per character
+                breath = 1.0 + 0.006 * math.sin(2 * math.pi * t / 3.4 + _name_seed(name) % 7)
+            if cutout:
+                # one locked body; the face changes through expression images and
+                # eye/mouth overlays, so every frame stays exactly on-model
+                overlays = tuple(o for o, on in (("eyes_closed", blinking),
+                                                 ("mouth_open", mouth_open)) if on)
+                sprite = self._composed(name, "expr", emotion, overlays)
+                if speaking and not walking:
+                    bob = int(math.sin(t * 4) * 2)
+            elif walking:
+                pose = "run" if action == "run" else ("walk_a" if bob < 0 else "walk_b")
                 sprite = self._sprite(name, "pose", pose)
             elif speaking:
-                talk_phase = int(t * 6) % 2 == 0
-                sprite = self._sprite(name, "pose", "talk") if talk_phase else \
+                sprite = self._sprite(name, "pose", "talk") if mouth_open else \
                     self._sprite(name, "expr", emotion)
                 bob = int(math.sin(t * 4) * 2)
             elif action == "point" and i == 0:
@@ -163,12 +277,24 @@ class SceneAnimator:
                 sprite = self._sprite(name, "pose", "idle")
             if sprite is None:
                 continue
-            target_h = H * (0.74 if speaking else 0.70) * 1.2
+            # procedural sprites get a small punch-in while speaking; detailed
+            # cutouts keep a constant size (shot cuts already give emphasis)
+            target_h = H * (0.74 if speaking and not cutout else 0.70) * 1.2
             target_w = sprite.width * target_h / sprite.height
+            target_h *= breath
             ground_y = canvas_h * 0.94
-            placements.append({"name": name, "sprite": sprite, "x": x, "w": target_w,
+            face = None
+            box = self._rig(name).get("face_box")
+            if box:  # face box in sprite pixels -> stage units
+                k = target_h / sprite.height
+                fx, fy, fw, fh = box
+                face = (x - target_w / 2 + (fx + fw / 2) * (target_w / sprite.width),
+                        ground_y - target_h + bob + (fy + fh / 2) * k, fh * k)
+            placements.append({"name": name, "sprite": sprite, "x": x, "w": target_w, "face": face,
                                "h": target_h, "ground_y": ground_y,
-                               "top": ground_y - target_h + bob})
+                               "top": ground_y - target_h + bob,
+                               # a still body cannot walk: keep its legs out of frame
+                               "hide_legs": walking and not self._rig(name).get("walk_cycle", True)})
         return placements
 
     def _view_rect(self, scene, shot, local, placements, canvas_w, canvas_h):
@@ -177,10 +303,24 @@ class SceneAnimator:
         framing = shot.get("framing", "wide")
         focus = shot.get("focus")
         target = next((p for p in placements if p["name"] == focus), None)
-        if framing in FRAMING and target is not None:
+        if any(p["hide_legs"] for p in placements) and target is None and placements:
+            # wide shot of a still-bodied character walking: cut to a waist-up
+            # tracking shot instead, so the static legs never show
+            framing, target = "medium", next(p for p in placements if p["hide_legs"])
+        push = 1.0 + 0.035 * _ease(local)  # slow push-in held through the shot
+        if framing in FRAMING and target is not None and target.get("face"):
+            # framed from the real face size, so any body proportions work:
+            # close-up = head and shoulders, medium = waist up
+            fcx, fcy, fh = target["face"]
+            span, below = FACE_FRAMING[framing]
+            vh = min(canvas_h, fh * span / push)
+            cx = fcx
+            cy = fcy + fh * below
+        elif framing in FRAMING and target is not None:
             zoom, head_frac = FRAMING[framing]
-            zoom *= 1.0 + 0.035 * _ease(local)  # slow push-in held through the shot
-            vh = canvas_h / zoom
+            if framing == "medium" and target["hide_legs"]:
+                zoom, head_frac = WAIST_UP
+            vh = canvas_h / (zoom * push)
             cx = target["x"]
             cy = target["top"] + target["h"] * head_frac
         else:

@@ -23,6 +23,7 @@ from audio.sound_effects import make_music, make_sfx
 from audio.tts_engine import TTSEngine
 from audio.voice_manager import VoiceManager, assign_voice
 from characters.character_extractor import extract_characters, slugify
+from characters.character_generator import PIPELINE_VERSION as CHARACTER_PIPELINE
 from characters.character_generator import generate_character_assets
 from characters.character_manager import CharacterManager
 from characters.consistency_manager import verify_assets
@@ -190,16 +191,31 @@ class Orchestrator:
             def make_assets(profile=profile, char_dir=char_dir):
                 # Reuse finished assets restored from cache/Supabase: a resumed
                 # slow CPU run must never regenerate completed ComfyUI images.
+                # Assets from an older pipeline, or procedural fallbacks made while
+                # ComfyUI was down, are upgraded (finished SDXL images are reused).
                 if profile.get("assets"):
                     ok, _ = verify_assets(profile, char_dir)
-                    if ok and (char_dir / "front.png").exists():
+                    current = profile.get("asset_pipeline") == CHARACTER_PIPELINE
+                    upgradable = (profile.get("asset_source") == "procedural_cpu"
+                                  and self.result["comfyui_available"])
+                    if ok and current and not upgradable and (char_dir / "front.png").exists():
                         self.log(f"character {profile['name']}: existing assets verified, "
                                  "generation skipped")
                         return {"assets": profile["assets"],
                                 "source": profile.get("asset_source", "cache")}
-                gen = generate_character_assets(profile, char_dir, self.s, self.comfy)
+                gen = generate_character_assets(profile, char_dir, self.s, self.comfy,
+                                                should_stop=self.should_stop,
+                                                log=lambda m, n=profile["name"]: self.log(
+                                                    f"character {n}: {m}"))
                 profile["assets"] = gen["assets"]
                 profile["asset_source"] = gen["source"]
+                profile["asset_pipeline"] = gen["pipeline"]
+                if gen.get("rig"):
+                    rig = gen["rig"]
+                    self.log(f"character {profile['name']}: {gen['source']} cutout "
+                             f"(front: {rig.get('front_source')}, "
+                             f"background removal: {rig.get('cutout_method')}, "
+                             f"face: {rig.get('face_method', 'n/a')})")
                 if gen.get("comfy_error"):
                     self.log(f"character {profile['name']}: ComfyUI failed "
                              f"({gen['comfy_error'][:120]}); procedural fallback used")
@@ -210,7 +226,7 @@ class Orchestrator:
                     self._db_asset(stored, gen["source"], {"character": profile["slug"]})
                 return gen
 
-            tid = task_key("character", profile["identity_hash"])
+            tid = task_key("character", f"{profile['identity_hash']}-{CHARACTER_PIPELINE}")
             _, skipped = self.tasks.run(tid, make_assets, outputs=[str(front)])
             if skipped:
                 profile = self.cm.load(profile["slug"]) or profile
@@ -224,7 +240,9 @@ class Orchestrator:
                 outfit = outfits.get_or_create_outfit(profile, story_clothing, story_clothing)
                 outfit_front = char_dir / "outfits" / outfit["slug"] / "front.png"
                 if not outfit_front.exists():
-                    generate_character_assets(profile, char_dir, self.s, self.comfy,
+                    # Outfit variants are not used by the animator yet, so they stay
+                    # procedural instead of spending CPU hours on SDXL renders.
+                    generate_character_assets(profile, char_dir, self.s, None,
                                               palette_override=outfit["palette_override"],
                                               outfit_slug=outfit["slug"])
                     self.log(f"character {profile['name']}: outfit variant '{outfit['name']}'")
@@ -409,6 +427,9 @@ class Orchestrator:
             profiles = self.stage_characters(screenplay)
             self.cp.set_stage("backgrounds")
             backgrounds = self.stage_backgrounds(screenplay)
+            if self.result["comfyui_available"] and self.comfy.free_memory():
+                # image generation is done: give its RAM back to rendering
+                self.log("ComfyUI models unloaded to free RAM for animation")
             self.cp.set_stage("storyboard")
             boards = self.stage_storyboard(screenplay)
             self.cp.set_stage("audio")

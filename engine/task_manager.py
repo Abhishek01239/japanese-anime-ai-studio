@@ -13,6 +13,13 @@ from pathlib import Path
 from database.storage_manager import sha256_file
 
 
+class ResumeNeeded(RuntimeError):
+    """Raised when the runtime budget is hit mid-task; checkpoint and resume later.
+
+    Never retried: the task is left incomplete so the next run continues it.
+    """
+
+
 def task_key(stage: str, inputs: str) -> str:
     return f"{stage}:{hashlib.sha256(inputs.encode()).hexdigest()[:16]}"
 
@@ -46,6 +53,8 @@ class TaskManager:
                 hashes = {o: sha256_file(o) for o in outs if Path(o).exists()}
                 self.cp.record_task(task_id, "completed", outs, hashes, retries=attempt)
                 return result, False
+            except ResumeNeeded:
+                raise
             except Exception as e:
                 last_err = e
                 self.cp.record_task(task_id, "failed", [], {}, error=str(e), retries=attempt + 1)

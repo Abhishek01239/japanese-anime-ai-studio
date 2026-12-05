@@ -69,6 +69,19 @@ class Settings:
     comfyui_height: int = 1216
     comfyui_timeout_seconds: int = 3600
     comfyui_expression_set: str = "full"  # full | key | none
+    # Free CPU character pipeline: one full-body image, anime ESRGAN upscale,
+    # background removal, then face-only repaints for expressions/blinks/mouths.
+    comfyui_face_size: int = 640
+    # ComfyUI runs the full step count even at partial denoise, so face edits
+    # get their own (lower) step count to keep CPU time down.
+    comfyui_face_steps: int = 12
+    comfyui_upscale: bool = True
+    comfyui_upscale_model: str = "RealESRGAN_x4plus_anime_6B.pth"
+    comfyui_turnaround: bool = False  # side/back views via IP-Adapter (extra models)
+    character_reference_dir: str = "assets/characters"
+    rembg_model_dir: str = "models/rembg"
+    face_model_dir: str = "models/face_detect"
+    download_helper_models: bool = True  # False: never fetch cutout/face models
     piper_voice_dir: str = "models/piper"
     tts_provider: str = "kokoro"  # kokoro | piper | espeak-ng | silence
     kokoro_model_dir: str = "models/kokoro"
@@ -119,6 +132,8 @@ def load_settings(config_path: str | Path | None = None, overrides: dict | None 
         s.comfyui_mode = os.environ["COMFYUI_MODE"]
     if os.environ.get("COMFYUI_STEPS"):
         s.comfyui_steps = int(os.environ["COMFYUI_STEPS"])
+    if os.environ.get("COMFYUI_EXPRESSION_SET"):
+        s.comfyui_expression_set = os.environ["COMFYUI_EXPRESSION_SET"]
     if os.environ.get("COMFYUI_TIMEOUT_SECONDS"):
         s.comfyui_timeout_seconds = int(os.environ["COMFYUI_TIMEOUT_SECONDS"])
     if os.environ.get("ANIME_DEMO") == "1":
@@ -141,6 +156,8 @@ def load_settings(config_path: str | Path | None = None, overrides: dict | None 
         raise ValueError("width/height/fps must be positive")
     if s.comfyui_mode not in ("external", "cpu_actions", "off"):
         raise ValueError("comfyui_mode must be external, cpu_actions or off")
+    if not 256 <= s.comfyui_face_size <= 1024 or s.comfyui_face_size % 64:
+        raise ValueError("comfyui_face_size must be a multiple of 64 between 256 and 1024")
     if s.comfyui_expression_set not in ("full", "key", "none"):
         raise ValueError("comfyui_expression_set must be full, key or none")
     if s.tts_provider not in ("kokoro", "piper", "espeak-ng", "silence"):

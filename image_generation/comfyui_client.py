@@ -1,7 +1,7 @@
 """ComfyUI HTTP client (real ComfyUI API endpoints).
 
 Endpoints used: GET /system_stats, POST /prompt, GET /history/<id>,
-GET /view, POST /upload/image. No fake endpoints.
+GET /view, POST /upload/image, POST /free. No fake endpoints.
 """
 from __future__ import annotations
 
@@ -82,3 +82,13 @@ class ComfyUIClient:
                                   data={"overwrite": "true"}, timeout=self.timeout)
         r.raise_for_status()
         return r.json()["name"]
+
+    def free_memory(self) -> bool:
+        """Ask ComfyUI to unload its models (frees several GB of RAM on CPU)."""
+        try:
+            r = self.session.post(f"{self.base_url}/free",
+                                  json={"unload_models": True, "free_memory": True},
+                                  timeout=self.timeout)
+            return r.status_code == 200
+        except Exception:
+            return False

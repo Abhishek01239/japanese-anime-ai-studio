@@ -55,6 +55,16 @@ jobs:
         with:
           path: ComfyUI/models/checkpoints
           key: comfyui-checkpoint-animagine-xl-3.1-v1
+      - name: Cache free anime helper models (upscaler, cutout, face detector)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ComfyUI/models/upscale_models
+            models/rembg
+            models/face_detect
+          key: anime-helper-models-v1
+      - name: Download free anime helper models (skipped when cached)
+        run: python scripts/download_aux_models.py
       - name: Cache generated character and background assets
         uses: actions/cache@v4
         with:

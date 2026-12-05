@@ -3,3 +3,6 @@ Pillow>=10.0
 numpy>=1.26
 kokoro-onnx>=0.4.9
 soundfile>=0.12
+onnxruntime>=1.16
+# OpenCV 5 dropped the cascade detector used for anime face detection
+opencv-python-headless>=4.8,<5

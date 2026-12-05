@@ -40,6 +40,59 @@ resumes exactly where it stopped.
 - **No service is claimed connected without a check.** Run
   `python scripts/check_services.py` for real status.
 
+## Free anime characters on GitHub Actions (CPU)
+
+The default Actions route costs nothing: no GPU, no paid API. Per character:
+
+1. **One full-body image.** Either Animagine XL 3.1 (anime SDXL) draws it from
+   the story's character description (832×1216, 20 steps), or the pipeline
+   uses your own drawing from `assets/characters/` (see below).
+2. **Anime upscale.** RealESRGAN x4plus anime 6B (18 MB) sharpens line art so
+   close-ups stay crisp.
+3. **Cutout.** isnet-anime (ONNX, CPU) removes the background. On a
+   multi-view character sheet, the tallest (standing) figure is kept.
+4. **Face edits only.** An anime face detector (lbpcascade_animeface) finds
+   the face, which is refined and then repainted into expressions (happy,
+   surprised, determined, sad, angry), closed eyes and an open mouth. Only
+   the masked face pixels change, so the body is identical in every frame
+   and the character can never drift off-model mid-shot.
+5. **Animation.** The CPU animator shows the expression for each line,
+   opens the mouth from the loudness of the voice track (on twos, like
+   anime), blinks each character on their own irregular schedule, adds a
+   breathing loop, and frames shots from the detected face size
+   (close-up = head and shoulders, medium = waist up).
+
+Everything generated is saved under `data/production/characters/<slug>/`
+and cached between runs, so each character is drawn **once** and reused in
+every later episode. An interrupted job resumes from the last finished
+image.
+
+**Your own character designs.** Put a drawing at
+`assets/characters/<slug>.png` (`.webp`/`.jpg` also work), where the slug is
+the character's name in lower case with hyphens. A full-body front view on
+white works best; a whole character sheet is fine too. See
+`assets/characters/README.md`.
+
+**Memory.** SDXL in fp32 needs about 14 GB of RAM on CPU, which a 16 GB runner
+cannot spare. ComfyUI therefore keeps weights in bf16 and computes in fp32
+(same image quality, about 8 GB steady). The setup script adds 8 GB of swap
+for the brief spike while the model loads, and ComfyUI's models are unloaded
+before animation starts.
+
+**Time and minutes.** Measured on a 4-CPU/16 GB machine (the same size as
+`ubuntu-latest`): about 38 s per SDXL step at 832×1216, so roughly 13 minutes
+for the full-body image plus about 3 minutes per face edit. Expect around 40
+minutes of CPU per new character; reused characters cost nothing. GitHub
+gives unlimited Actions minutes to **public** repositories but only 2,000
+minutes a month to private repositories on the free plan, so a private repo
+should keep `comfyui_expression_set` at `key` (or `none`) and may want fewer
+new characters per episode.
+
+**What it cannot do on CPU.** There is no free CPU route to AI video
+(image-to-video) or to training a per-character LoRA. Bodies are still
+images, so walking is shown waist-up with a bob rather than with leg
+animation, and pointing/waving gestures are not drawn for these characters.
+
 ## Quick start (demo, no keys)
 
 ```bash
@@ -96,11 +149,14 @@ checkpoint interval, runtime limit, `auto_publish`.
 
 ## Models (ComfyUI path)
 
-In `cpu_actions` mode the workflow installs ComfyUI, the IP-Adapter
-custom node, CPU PyTorch, and downloads the checkpoint, IP-Adapter and
-CLIP vision models automatically (`scripts/setup_comfyui_cpu.sh` +
-`scripts/download_comfyui_models.py`), caching the checkpoint between
-runs. For an external GPU server, download into your ComfyUI
+In `cpu_actions` mode the workflow installs ComfyUI and CPU PyTorch, and
+downloads the SDXL checkpoint and the anime upscaler automatically
+(`scripts/setup_comfyui_cpu.sh` + `scripts/download_comfyui_models.py`).
+The cutout and face-detection models come from
+`scripts/download_aux_models.py`. All of them are cached between runs.
+IP-Adapter and CLIP vision are only needed for the optional side/back
+turnaround (`comfyui_turnaround: true`, plus `COMFYUI_TURNAROUND=1` for the
+downloader). For an external GPU server, download into your ComfyUI
 installation (verify each licence before commercial use):
 
 | File | Source | Folder |
@@ -108,6 +164,7 @@ installation (verify each licence before commercial use):
 | `animagine-xl-3.1.safetensors` | https://huggingface.co/cagliostrolab/animagine-xl-3.1 | `models/checkpoints/` |
 | `ip-adapter-plus_sdxl_vit-h.safetensors` | https://huggingface.co/h94/IP-Adapter | `models/ipadapter/` |
 | `CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors` | https://huggingface.co/h94/IP-Adapter | `models/clip_vision/` |
+| `RealESRGAN_x4plus_anime_6B.pth` | https://github.com/xinntao/Real-ESRGAN/releases | `models/upscale_models/` |
 | `controlnet-openpose-sdxl-1.0.safetensors` | https://huggingface.co/thibaud/controlnet-openpose-sdxl-1.0 | `models/controlnet/` |
 
 Custom node: ComfyUI_IPAdapter_plus
@@ -165,8 +222,12 @@ tests/             unittest suite (unit + demo end-to-end + Blender)
 - Full-episode CPU rendering at 1920×1080/24fps is slow; that is why
   rendering is chunked and resumable. Lower the resolution/fps in
   config for faster turnaround.
-- Mouth movement is amplitude-style (talk pose alternation), not
-  phoneme-accurate lip-sync.
+- Mouth movement follows the loudness of each voice line (open/closed on
+  twos), not phoneme-accurate mouth shapes.
+- Face edits come from an SDXL model and can occasionally miss (for example
+  a half-closed blink). Delete the file under
+  `data/production/characters/<slug>/sdxl/` and that one image is redrawn
+  on the next run.
 - Original characters and stories only. Never use copyrighted anime
   characters, soundtracks or voice recordings. Verify model/asset
   licences before commercial use.

@@ -8,3 +8,6 @@ models/
 *.wav
 *.png
 !docs/*.png
+# character reference images you add must be committed so Actions can use them
+!assets/characters/*.png
+!assets/characters/*/*.png

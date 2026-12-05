@@ -28,10 +28,12 @@ class TestComfyUIWorkflows(unittest.TestCase):
     def test_cpu_download_specs_complete(self):
         from image_generation.model_manager import REQUIRED_MODELS
         cpu = [m for m in REQUIRED_MODELS if m.get("download", {}).get("cpu_actions")]
-        self.assertEqual(len(cpu), 3)
+        # free CPU route: the SDXL anime checkpoint + the small anime upscaler only
+        self.assertEqual({m["file"] for m in cpu},
+                         {"animagine-xl-3.1.safetensors", "RealESRGAN_x4plus_anime_6B.pth"})
         for m in cpu:
-            self.assertTrue(m["download"]["repo_id"])
-            self.assertTrue(m["download"]["filename"].endswith(".safetensors"))
+            dl = m["download"]
+            self.assertTrue(dl.get("url") or (dl["repo_id"] and dl["filename"]))
 
     def test_unreachable_comfyui_reports_unavailable(self):
         client = ComfyUIClient("http://127.0.0.1:9")
@@ -45,7 +47,8 @@ class TestConfig(unittest.TestCase):
         self.assertEqual((s.width, s.height), (1920, 1080))
         self.assertFalse(s.auto_publish)
         self.assertEqual(s.comfyui_mode, "cpu_actions")
-        self.assertEqual(s.comfyui_steps, 16)
+        self.assertEqual(s.comfyui_steps, 20)
+        self.assertEqual(s.comfyui_face_steps, 12)
 
     def test_bad_genre_rejected(self):
         with self.assertRaises(ValueError):

@@ -22,6 +22,17 @@ if [ ! -d "$COMFY_DIR/custom_nodes/ComfyUI_IPAdapter_plus/.git" ]; then
     "$COMFY_DIR/custom_nodes/ComfyUI_IPAdapter_plus"
 fi
 
+# Loading SDXL briefly peaks near 14 GB (file copy + converted weights) before
+# settling around 8 GB. Extra swap on the runner's spare disk absorbs that
+# spike so the 16 GB runner never kills ComfyUI. Free; GitHub runners only.
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ ! -f /mnt/anime-swap ]; then
+  echo "adding 8 GB swap for the model-load memory spike"
+  sudo fallocate -l 8G /mnt/anime-swap && sudo chmod 600 /mnt/anime-swap \
+    && sudo mkswap /mnt/anime-swap >/dev/null && sudo swapon /mnt/anime-swap \
+    || echo "could not add swap (continuing)"
+  free -h | head -3
+fi
+
 echo "installing CPU PyTorch and ComfyUI dependencies"
 python -m pip install --upgrade pip
 python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
@@ -32,7 +43,12 @@ python scripts/download_comfyui_models.py "$COMFY_DIR"
 
 echo "starting ComfyUI in CPU mode"
 cd "$COMFY_DIR"
-nohup python main.py --cpu --listen 127.0.0.1 --port 8188 > comfyui.log 2>&1 &
+# SDXL in fp32 needs ~14 GB of RAM on CPU, which a 16 GB runner cannot spare.
+# Keep weights in bf16 (ComfyUI casts each layer to fp32 for the maths on
+# CPU), roughly halving model memory. Override with COMFYUI_EXTRA_ARGS.
+EXTRA_ARGS="${COMFYUI_EXTRA_ARGS:---bf16-unet --bf16-text-enc}"
+# shellcheck disable=SC2086
+nohup python main.py --cpu $EXTRA_ARGS --listen 127.0.0.1 --port 8188 > comfyui.log 2>&1 &
 echo $! > comfyui.pid
 cd - >/dev/null
 

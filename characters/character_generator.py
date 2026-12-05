@@ -1,157 +1,486 @@
-"""Generate character reference assets.
+"""Generate character assets for animation.
 
 Order of preference:
-1. ComfyUI (SDXL + IP-Adapter) when a server is reachable - real API calls,
-   generated images are validated and labelled source="comfyui".
-2. Procedural CPU sprites from the locked palette - labelled
-   source="procedural_cpu". This is a fallback, never disguised as SDXL.
+1. ComfyUI (SDXL anime checkpoint) - the free GitHub Actions CPU route.
+   One full-body image is made per character (or taken from a supplied
+   reference), upscaled with an anime ESRGAN, and cut out from its
+   background. Every expression, blink and mouth shape is then made by
+   repainting only the face of that same image (masked img2img). The body
+   is pixel-identical in every frame, so switching expressions never
+   jitters and the character always stays on-model. Labelled
+   source="comfyui".
+2. A supplied reference image without ComfyUI - the drawing is cut out
+   and used as-is (no expression variants). Labelled source="reference".
+3. Procedural CPU sprites from the locked palette - labelled
+   source="procedural_cpu". A fallback, never disguised as SDXL.
 
-Consistency note: SDXL+IP-Adapter identity is approximate. We validate
-every image, retry up to max_retries, and record the outcome honestly.
-Procedural sprites are palette-locked, so identity is exact by construction.
+Reference images: put a full-body front view (or a whole character sheet;
+the tallest figure is picked) at assets/characters/<slug>.png|.jpg|.webp
+or assets/characters/<slug>/front.<ext>. It replaces the txt2img step.
+
+Every ComfyUI result is saved under <character>/sdxl/ and reused on the
+next run, so a slow CPU job interrupted by the runtime budget never
+redoes finished images.
 """
 from __future__ import annotations
 
 import hashlib
+import io
+import json
+import shutil
 from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter
 
 from characters import procedural_sprites as ps
 from characters.consistency_manager import file_sha256
+from engine.task_manager import ResumeNeeded
 from image_generation.image_validator import validate_image
+
+PIPELINE_VERSION = "cutout-v1"
+REFERENCE_EXTS = (".png", ".webp", ".jpg", ".jpeg")
+MAX_SPRITE_HEIGHT = 2400
+
+QUALITY_TAGS = "masterpiece, best quality, very aesthetic, absurdres"
+NEGATIVE = ("nsfw, lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, "
+            "fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, "
+            "signature, watermark, username, blurry, artist name, 3d, realistic")
+FULL_BODY_NEGATIVE = NEGATIVE + ", multiple views, character sheet, out of frame, close-up"
+
+# expression -> (prompt tags, face region repainted, denoise)
+EXPRESSION_EDITS = {
+    "happy": ("smile, open mouth, happy", "face", 0.55),
+    "surprised": ("surprised, wide-eyed, open mouth", "face", 0.55),
+    "determined": ("serious, v-shaped eyebrows, closed mouth", "face", 0.55),
+    "sad": ("sad, frown, teary eyes", "face", 0.55),
+    "angry": ("angry, v-shaped eyebrows, clenched teeth", "face", 0.55),
+    "curious": ("curious, raised eyebrows, parted lips", "face", 0.5),
+    "warm": ("gentle smile, closed mouth", "face", 0.45),
+}
+KEY_EXPRESSIONS = ["happy", "surprised", "determined", "sad", "angry"]
+# overlays animate on top of any expression: eyes for blinks, mouth for speech
+OVERLAY_EDITS = {
+    "eyes_closed": ("closed eyes, closed mouth", "eyes", 0.85),
+    "mouth_open": ("open mouth, talking", "mouth", 0.72),
+}
+# extra negatives that push an edit away from the neutral face it starts from
+EDIT_NEGATIVES = {"eyes_closed": "open eyes", "mouth_open": "closed mouth"}
+STILL_POSES = ["idle", "walk_a", "walk_b", "run", "point", "wave"]
 
 
 def _seed_for(profile: dict) -> int:
     return int(hashlib.sha256(profile["identity_hash"].encode()).hexdigest()[:8], 16) % (2 ** 31)
 
 
-def _character_prompt(profile: dict, view: str, style: str) -> str:
+def _subject_tag(profile: dict) -> str:
+    g = (profile.get("gender_presentation") or "").lower()
+    if any(w in g for w in ("female", "girl", "woman")):
+        return "1girl"
+    if any(w in g for w in ("male", "boy", "man")):
+        return "1boy"
+    return "1other"
+
+
+def _appearance_tags(profile: dict) -> str:
     a = profile["appearance"]
-    return (f"{style}, full body {view} view character sheet, {profile['name']}, "
-            f"{a['hair_style']} {a['hair_color']} hair, {a['eye_color']} eyes, "
-            f"{a['skin_tone']} skin, wearing {a['clothing']}, {a.get('accessories','')}, "
-            f"{a.get('special_features','')}, plain white background, original character")
+    parts = [f"{a.get('hair_color', '')} hair", a.get("hair_style", ""),
+             f"{a.get('eye_color', '')} eyes", f"{a.get('skin_tone', '')} skin",
+             a.get("clothing", ""), a.get("accessories", ""), a.get("special_features", "")]
+    return ", ".join(p.strip() for p in parts if p and p.strip() not in ("hair", "eyes", "skin"))
+
+
+def _character_prompt(profile: dict, view: str, style: str) -> str:
+    """Full-body prompt in the Danbooru-tag style anime SDXL checkpoints expect.
+
+    The character's name is left out on purpose: names can pull the model
+    toward existing copyrighted characters.
+    """
+    return (f"{_subject_tag(profile)}, solo, original character, full body, standing, "
+            f"{view} view, looking at viewer, arms at sides, {_appearance_tags(profile)}, "
+            f"white background, simple background, {style}, {QUALITY_TAGS}")
+
+
+def _face_prompt(profile: dict, expression_tags: str, style: str) -> str:
+    return (f"{_subject_tag(profile)}, solo, portrait, face focus, looking at viewer, "
+            f"{_appearance_tags(profile)}, {expression_tags}, {style}, {QUALITY_TAGS}")
+
+
+def find_reference_image(profile: dict, settings) -> Path | None:
+    root = Path(getattr(settings, "character_reference_dir", "assets/characters"))
+    slug = profile["slug"]
+    for ext in REFERENCE_EXTS:
+        for candidate in (root / f"{slug}{ext}", root / slug / f"front{ext}"):
+            if candidate.exists():
+                return candidate
+    return None
 
 
 def generate_character_assets(profile: dict, char_dir: str | Path, settings,
                               comfy_client=None, palette_override: dict | None = None,
-                              outfit_slug: str | None = None) -> dict:
+                              outfit_slug: str | None = None, should_stop=None,
+                              log=None) -> dict:
     char_dir = Path(char_dir)
     base = char_dir / "outfits" / outfit_slug if outfit_slug else char_dir
     (base / "expressions").mkdir(parents=True, exist_ok=True)
     (base / "poses").mkdir(parents=True, exist_ok=True)
     assets: dict[str, dict] = {}
-    source = "procedural_cpu"
     comfy_error = None
+    reference = None if outfit_slug else find_reference_image(profile, settings)
+    rig = None
 
-    front_img = None
     if comfy_client is not None and comfy_client.is_available():
         try:
-            front_img = _generate_with_comfy(profile, base, settings, comfy_client, assets)
-            source = "comfyui"
+            rig = _generate_with_comfy(profile, base, settings, comfy_client, reference,
+                                       should_stop, log)
+        except ResumeNeeded:
+            raise
         except Exception as e:
             comfy_error = str(e)
-            front_img = None
+            rig = None
+    if rig is None and reference is not None:
+        try:
+            rig = _generate_from_reference(profile, base, settings, reference)
+        except Exception as e:
+            comfy_error = (comfy_error + "; " if comfy_error else "") + f"reference: {e}"
+            rig = None
 
-    sprites: dict = {}
-    if front_img is None:
-        source = "procedural_cpu"
-        sprites["front"] = ps.draw_character(profile, "neutral", "idle", "front", palette_override)
-        sprites["side"] = ps.draw_character(profile, "neutral", "idle", "side", palette_override)
-        sprites["back"] = ps.draw_character(profile, "neutral", "idle", "back", palette_override)
-        for expr in ps.EXPRESSIONS:
-            sprites[f"expr_{expr}"] = ps.draw_character(profile, expr, "idle", "front", palette_override)
-        for pose in ps.POSES:
-            sprites[f"pose_{pose}"] = ps.draw_character(profile, "neutral", pose, "front", palette_override)
-        sprites["talk"] = ps.draw_character(profile, "talk", "talk", "front", palette_override)
-        sprites["reference"] = ps.make_reference_sheet(profile, sprites)
-        paths = {"front": base / "front.png", "side": base / "side.png",
-                 "back": base / "back.png", "reference": base / "reference.png"}
-        for name, path in paths.items():
-            sprites[name].save(path)
-        for expr in ps.EXPRESSIONS:
-            sprites[f"expr_{expr}"].save(base / "expressions" / f"{expr}.png")
-        for pose in ps.POSES:
-            sprites[f"pose_{pose}"].save(base / "poses" / f"{pose}.png")
-        sprites["talk"].save(base / "poses" / "talk.png")
+    if rig is not None:
+        source = rig["source"]
     else:
-        sprites["front"] = front_img
+        source = "procedural_cpu"
+        _generate_procedural(profile, base, palette_override)
 
     for path in sorted(base.rglob("*.png")):
+        if "sdxl" in path.relative_to(base).parts:
+            continue  # working files, not animation assets
         ok, info = validate_image(path)
         rel = str(path.relative_to(char_dir))
         assets[rel] = {"sha256": file_sha256(path), "valid": ok, "info": info,
                        "source": source}
     return {"assets": assets, "source": source, "comfy_error": comfy_error,
-            "seed": _seed_for(profile)}
+            "seed": _seed_for(profile), "rig": rig, "pipeline": PIPELINE_VERSION}
 
 
-def _generate_with_comfy(profile, base, settings, comfy, assets):
-    from image_generation.workflow_manager import (build_ipadapter_workflow,
-                                                   build_txt2img_workflow)
-    from PIL import Image
-    import io
-    seed = _seed_for(profile)
-    w = getattr(settings, "comfyui_width", 832)
-    h = getattr(settings, "comfyui_height", 1216)
-    steps = getattr(settings, "comfyui_steps", 28)
-    timeout = getattr(settings, "comfyui_timeout_seconds", 3600)
+# --------------------------------------------------------------------------
+# procedural fallback
 
-    def existing_valid(path):
-        if not Path(path).exists():
-            return None
-        ok, _ = validate_image(path)
-        return Image.open(path).convert("RGBA") if ok else None
-
-    # 1) front view via txt2img (skipped when a valid front already exists,
-    #    so a resumed slow CPU run never regenerates finished images)
-    front_path = base / "front.png"
-    front = existing_valid(front_path)
-    if front is None:
-        wf = build_txt2img_workflow(
-            _character_prompt(profile, "front", settings.visual_style),
-            negative="low quality, deformed, extra fingers, watermark, text",
-            checkpoint=settings.image_model, seed=seed, width=w, height=h, steps=steps)
-        images = comfy.run_workflow(wf, timeout_seconds=timeout)
-        if not images:
-            raise RuntimeError("ComfyUI returned no images for front view")
-        front = Image.open(io.BytesIO(images[0])).convert("RGBA")
-        front.save(front_path)
-        ok, info = validate_image(front_path)
-        if not ok:
-            raise RuntimeError(f"ComfyUI front view failed validation: {info}")
-    # 2) side/back + expressions via IP-Adapter reference conditioning
-    uploaded = comfy.upload_image(front_path)
-    for view, fname in [("side", "side.png"), ("back", "back.png")]:
-        if existing_valid(base / fname) is not None:
-            continue
-        wf = build_ipadapter_workflow(
-            _character_prompt(profile, view, settings.visual_style),
-            negative="low quality, deformed, watermark, text",
-            checkpoint=settings.image_model, reference_image=uploaded,
-            seed=seed + 1, width=w, height=h, steps=steps)
-        imgs = comfy.run_workflow(wf, timeout_seconds=timeout)
-        if imgs:
-            Image.open(io.BytesIO(imgs[0])).convert("RGBA").save(base / fname)
-    expr_set = getattr(settings, "comfyui_expression_set", "full")
-    expressions = (ps.EXPRESSIONS if expr_set == "full"
-                   else ["happy", "surprised", "determined", "warm"] if expr_set == "key"
-                   else [])
-    for expr in expressions:
-        target = base / "expressions" / f"{expr}.png"
-        if existing_valid(target) is not None:
-            continue
-        wf = build_ipadapter_workflow(
-            _character_prompt(profile, "front", settings.visual_style) + f", {expr} expression",
-            negative="low quality, deformed, watermark, text",
-            checkpoint=settings.image_model, reference_image=uploaded,
-            seed=seed + 2, width=w, height=h, steps=steps)
-        imgs = comfy.run_workflow(wf, timeout_seconds=timeout)
-        if imgs:
-            Image.open(io.BytesIO(imgs[0])).convert("RGBA").save(target)
-    # Poses fall back to procedural rigs for animation (SDXL poses need ControlNet
-    # pose maps; generated pose images are stored when ControlNet is configured).
+def _generate_procedural(profile, base, palette_override):
+    sprites = {"front": ps.draw_character(profile, "neutral", "idle", "front", palette_override),
+               "side": ps.draw_character(profile, "neutral", "idle", "side", palette_override),
+               "back": ps.draw_character(profile, "neutral", "idle", "back", palette_override)}
+    for expr in ps.EXPRESSIONS:
+        sprites[f"expr_{expr}"] = ps.draw_character(profile, expr, "idle", "front", palette_override)
     for pose in ps.POSES:
-        ps.draw_character(profile, "neutral", pose).save(base / "poses" / f"{pose}.png")
-    ps.draw_character(profile, "talk", "talk").save(base / "poses" / "talk.png")
-    front.save(base / "reference.png")
-    return front
+        sprites[f"pose_{pose}"] = ps.draw_character(profile, "neutral", pose, "front", palette_override)
+    sprites["talk"] = ps.draw_character(profile, "talk", "talk", "front", palette_override)
+    sprites["reference"] = ps.make_reference_sheet(profile, sprites)
+    for name in ("front", "side", "back", "reference"):
+        sprites[name].save(base / f"{name}.png")
+    for expr in ps.EXPRESSIONS:
+        sprites[f"expr_{expr}"].save(base / "expressions" / f"{expr}.png")
+    for pose in ps.POSES:
+        sprites[f"pose_{pose}"].save(base / "poses" / f"{pose}.png")
+    sprites["talk"].save(base / "poses" / "talk.png")
+    rig_path = base / "rig.json"
+    if rig_path.exists():
+        rig_path.unlink()
+
+
+# --------------------------------------------------------------------------
+# shared image helpers
+
+def _valid(path: Path) -> Image.Image | None:
+    if not path.exists():
+        return None
+    ok, _ = validate_image(path)
+    return Image.open(path).convert("RGBA") if ok else None
+
+
+def _on_white(img: Image.Image) -> Image.Image:
+    white = Image.new("RGBA", img.size, (255, 255, 255, 255))
+    white.alpha_composite(img.convert("RGBA"))
+    return white
+
+
+def _cap_height(img: Image.Image, limit: int = MAX_SPRITE_HEIGHT) -> Image.Image:
+    if img.height <= limit:
+        return img
+    return img.resize((round(img.width * limit / img.height), limit), Image.LANCZOS)
+
+
+def _prepare_cutout(img: Image.Image, settings) -> tuple[Image.Image, str]:
+    from image_generation.background_removal import largest_figure, remove_background
+    cut, method = remove_background(img, getattr(settings, "rembg_model_dir", "models/rembg"),
+                                    download=getattr(settings, "download_helper_models", True))
+    return largest_figure(cut), method
+
+
+def _write_still_body(base: Path, body: Image.Image):
+    body.save(base / "front.png")
+    body.save(base / "expressions" / "neutral.png")
+    for pose in STILL_POSES:
+        body.save(base / "poses" / f"{pose}.png")
+
+
+def _reference_sheet(profile: dict, body: Image.Image, faces: dict[str, Image.Image]) -> Image.Image:
+    sheet = Image.new("RGBA", (1600, 1000), (250, 248, 245, 255))
+    d = ImageDraw.Draw(sheet)
+    d.text((24, 16), f"{profile['name']} - character reference", fill=(30, 25, 35, 255))
+    thumb = body.copy()
+    thumb.thumbnail((520, 940), Image.LANCZOS)
+    sheet.alpha_composite(thumb, (24, 44))
+    x, y = 580, 44
+    for name, face in faces.items():
+        f = face.convert("RGBA").resize((220, 220), Image.LANCZOS)
+        sheet.alpha_composite(f, (x, y))
+        d.text((x + 4, y + 224), name, fill=(30, 25, 35, 255))
+        x += 240
+        if x > 1600 - 240:
+            x, y = 580, y + 250
+    return sheet
+
+
+# --------------------------------------------------------------------------
+# reference image without ComfyUI
+
+def _generate_from_reference(profile, base, settings, reference: Path) -> dict:
+    body, method = _prepare_cutout(Image.open(reference), settings)
+    body = _cap_height(body)
+    _write_still_body(base, body)
+    _reference_sheet(profile, body, {}).save(base / "reference.png")
+    rig = {"kind": "cutout", "source": "reference", "pipeline": PIPELINE_VERSION,
+           "walk_cycle": False, "overlays": {}, "cutout_method": method,
+           "front_source": str(reference)}
+    (base / "rig.json").write_text(json.dumps(rig, indent=2), encoding="utf-8")
+    return rig
+
+
+# --------------------------------------------------------------------------
+# ComfyUI pipeline
+
+class _Comfy:
+    """Runs one ComfyUI job at a time, checking the runtime budget first."""
+
+    def __init__(self, client, settings, should_stop, log):
+        self.client = client
+        self.timeout = getattr(settings, "comfyui_timeout_seconds", 3600)
+        self.should_stop = should_stop
+        self.log = log or (lambda msg: None)
+
+    def image(self, workflow: dict, label: str) -> Image.Image:
+        if self.should_stop is not None and self.should_stop():
+            raise ResumeNeeded(f"runtime budget reached before ComfyUI job '{label}'")
+        self.log(f"ComfyUI: {label}")
+        images = self.client.run_workflow(workflow, timeout_seconds=self.timeout)
+        if not images:
+            raise RuntimeError(f"ComfyUI returned no image for {label}")
+        return Image.open(io.BytesIO(images[0])).convert("RGBA")
+
+
+def _generate_with_comfy(profile, base, settings, client, reference, should_stop, log) -> dict:
+    from image_generation.face_regions import detect_face, face_crop_box, region_mask
+    from image_generation.workflow_manager import (build_face_edit_workflow,
+                                                   build_txt2img_workflow,
+                                                   build_upscale_workflow)
+    comfy = _Comfy(client, settings, should_stop, log)
+    work = base / "sdxl"
+    work.mkdir(parents=True, exist_ok=True)
+    seed = _seed_for(profile)
+    style = settings.visual_style
+    steps = getattr(settings, "comfyui_steps", 28)
+    ckpt = settings.image_model
+
+    # 1) one full-body front image: supplied reference, legacy SDXL front, or txt2img
+    raw_path = work / "raw_front.png"
+    front_source = "cache"
+    if _valid(raw_path) is None:
+        legacy = base / "front.png"
+        if reference is not None:
+            body, _ = _prepare_cutout(Image.open(reference), settings)
+            _on_white(body).save(raw_path)
+            front_source = str(reference)
+        elif (legacy.exists() and not (base / "rig.json").exists()
+              and _valid(legacy) is not None and _is_sdxl_front(base)):
+            shutil.copy2(legacy, raw_path)  # reuse an earlier CPU-hours SDXL render
+            front_source = "legacy_sdxl"
+        else:
+            wf = build_txt2img_workflow(
+                _character_prompt(profile, "front", style), FULL_BODY_NEGATIVE, ckpt, seed,
+                width=getattr(settings, "comfyui_width", 832),
+                height=getattr(settings, "comfyui_height", 1216), steps=steps)
+            comfy.image(wf, f"{profile['name']} full body").save(raw_path)
+            front_source = "txt2img"
+        ok, info = validate_image(raw_path)
+        if not ok:
+            raw_path.unlink()
+            raise RuntimeError(f"front image failed validation: {info}")
+
+    # 2) anime ESRGAN upscale (sharper lines for close-ups); optional
+    up_path = work / "upscaled.png"
+    if _valid(up_path) is None:
+        upscaled = None
+        if getattr(settings, "comfyui_upscale", True):
+            try:
+                name = client.upload_image(raw_path)
+                upscaled = comfy.image(build_upscale_workflow(
+                    name, getattr(settings, "comfyui_upscale_model",
+                                  "RealESRGAN_x4plus_anime_6B.pth")), "anime upscale")
+            except ResumeNeeded:
+                raise
+            except Exception as e:
+                comfy.log(f"upscale skipped ({str(e)[:120]})")
+        (upscaled or Image.open(raw_path).convert("RGBA")).save(up_path)
+
+    # 3) cut out from the background; the white version feeds face edits
+    cut_path = work / "cutout.png"
+    rig_meta_path = work / "cutout.json"
+    if _valid(cut_path) is None or not rig_meta_path.exists():
+        body, method = _prepare_cutout(Image.open(up_path), settings)
+        _cap_height(body).save(cut_path)
+        rig_meta_path.write_text(json.dumps({"cutout_method": method}), encoding="utf-8")
+    cutout = Image.open(cut_path).convert("RGBA")
+    cutout_method = json.loads(rig_meta_path.read_text(encoding="utf-8"))["cutout_method"]
+    white = _on_white(cutout)
+    alpha = cutout.getchannel("A")
+
+    # 4) face region and its square crop (the face is repainted at face_size)
+    face, face_method = detect_face(cutout, getattr(settings, "face_model_dir",
+                                                    "models/face_detect"),
+                                    download=getattr(settings, "download_helper_models", True))
+    crop = face_crop_box(face, cutout.size)
+    side = crop[2] - crop[0]
+    size = getattr(settings, "comfyui_face_size", 640)
+    face_steps = getattr(settings, "comfyui_face_steps", 12)
+    offset = (crop[0], crop[1])
+
+    def crop_mask(region: str) -> Image.Image:
+        return region_mask((side, side), face, region, offset=offset)
+
+    def run_face_edit(target: Path, source: Image.Image, tags: str, region: str,
+                      denoise: float, label: str, negative: str = NEGATIVE) -> Image.Image:
+        found = _valid(target)
+        if found is not None:
+            return found
+        src_path = work / f"_upload_{target.stem}.png"
+        mask_path = work / f"_upload_{target.stem}_mask.png"
+        source.convert("RGB").resize((size, size), Image.LANCZOS).save(src_path)
+        mask = refine_mask if region == "refine" else crop_mask(region)
+        mask.resize((size, size), Image.LANCZOS).convert("RGB").save(mask_path)
+        wf = build_face_edit_workflow(
+            _face_prompt(profile, tags, style), negative, ckpt,
+            client.upload_image(src_path), client.upload_image(mask_path),
+            seed, denoise=denoise, steps=face_steps)
+        out = comfy.image(wf, f"{profile['name']} {label}")
+        out.save(target)
+        src_path.unlink(missing_ok=True)
+        mask_path.unlink(missing_ok=True)
+        return out.convert("RGBA")
+
+    # refinement repaints the face and inner hair, not the outer silhouette
+    refine_mask = Image.new("L", (side, side), 0)
+    inset = side * 0.12
+    ImageDraw.Draw(refine_mask).ellipse([inset, inset, side - inset, side - inset], fill=255)
+    refine_mask = refine_mask.filter(ImageFilter.GaussianBlur(side * 0.05))
+
+    face_src = white.crop(crop)
+    neutral_face = run_face_edit(work / "face_neutral.png", face_src,
+                                 "closed mouth, calm", "refine", 0.35, "face detail")
+    neutral_white = _paste(white, neutral_face, crop, refine_mask)
+    neutral_body = _with_alpha(neutral_white, alpha)
+    neutral_crop = neutral_white.crop(crop)
+
+    expr_set = getattr(settings, "comfyui_expression_set", "key")
+    expressions = (list(EXPRESSION_EDITS) if expr_set == "full"
+                   else KEY_EXPRESSIONS if expr_set == "key" else [])
+    faces = {"neutral": neutral_face}
+    for expr in expressions:
+        tags, region, denoise = EXPRESSION_EDITS[expr]
+        faces[expr] = run_face_edit(work / f"face_{expr}.png", neutral_crop, tags, region,
+                                    denoise, f"{expr} expression")
+    overlays = {}
+    for name, (tags, region, denoise) in OVERLAY_EDITS.items():
+        faces[name] = run_face_edit(work / f"face_{name}.png", neutral_crop, tags, region,
+                                    denoise, name.replace("_", " "),
+                                    negative=f"{EDIT_NEGATIVES[name]}, {NEGATIVE}")
+
+    # 5) assemble animation assets (cheap; rebuilt every run from cached crops)
+    _write_still_body(base, neutral_body)
+    for expr in expressions:
+        tags, region, _ = EXPRESSION_EDITS[expr]
+        img = _with_alpha(_paste(neutral_white, faces[expr], crop, crop_mask(region)), alpha)
+        img.save(base / "expressions" / f"{expr}.png")
+    (base / "overlays").mkdir(exist_ok=True)
+    for name, (_, region, _) in OVERLAY_EDITS.items():
+        layer = Image.new("RGBA", neutral_body.size, (0, 0, 0, 0))
+        patch = faces[name].convert("RGBA").resize((side, side), Image.LANCZOS)
+        m = Image.fromarray(_min_alpha(crop_mask(region), alpha.crop(crop)))
+        patch.putalpha(m)
+        layer.paste(patch, crop[:2])
+        layer.save(base / "overlays" / f"{name}.png")
+        overlays[name] = f"overlays/{name}.png"
+    blink = neutral_body.copy()
+    blink.alpha_composite(Image.open(base / "overlays" / "eyes_closed.png").convert("RGBA"))
+    blink.save(base / "expressions" / "blink.png")
+    talk = neutral_body.copy()
+    talk.alpha_composite(Image.open(base / "overlays" / "mouth_open.png").convert("RGBA"))
+    talk.save(base / "expressions" / "talk.png")
+    talk.save(base / "poses" / "talk.png")
+    if getattr(settings, "comfyui_turnaround", False):
+        _turnaround(profile, base, settings, client, comfy, seed)
+    _reference_sheet(profile, neutral_body, faces).save(base / "reference.png")
+
+    rig = {"kind": "cutout", "source": "comfyui", "pipeline": PIPELINE_VERSION,
+           "walk_cycle": False, "overlays": overlays, "face_box": list(face),
+           "face_method": face_method, "cutout_method": cutout_method,
+           "expressions": ["neutral"] + expressions, "front_source": front_source}
+    (base / "rig.json").write_text(json.dumps(rig, indent=2), encoding="utf-8")
+    return rig
+
+
+def _is_sdxl_front(base: Path) -> bool:
+    """A pre-cutout SDXL front from the old pipeline (opaque, not procedural size)."""
+    with Image.open(base / "front.png") as img:
+        return img.size != (ps.W, ps.H)
+
+
+def _paste(base: Image.Image, patch: Image.Image, box, mask: Image.Image) -> Image.Image:
+    out = base.copy()
+    w, h = box[2] - box[0], box[3] - box[1]
+    out.paste(patch.convert("RGBA").resize((w, h), Image.LANCZOS), box[:2],
+              mask.resize((w, h), Image.LANCZOS))
+    return out
+
+
+def _min_alpha(a: Image.Image, b: Image.Image):
+    import numpy as np
+    return np.minimum(np.asarray(a.convert("L")), np.asarray(b.convert("L")))
+
+
+def _with_alpha(img: Image.Image, alpha: Image.Image) -> Image.Image:
+    out = img.convert("RGBA")
+    out.putalpha(alpha)
+    return out
+
+
+def _turnaround(profile, base, settings, client, comfy, seed):
+    """Optional side/back views via IP-Adapter (needs the IP-Adapter models)."""
+    from image_generation.workflow_manager import build_ipadapter_workflow
+    uploaded = client.upload_image(base / "sdxl" / "raw_front.png")
+    for view in ("side", "back"):
+        target = base / "sdxl" / f"raw_{view}.png"
+        if _valid(target) is None:
+            try:
+                wf = build_ipadapter_workflow(
+                    _character_prompt(profile, view, settings.visual_style), FULL_BODY_NEGATIVE,
+                    settings.image_model, uploaded, seed + 1,
+                    width=getattr(settings, "comfyui_width", 832),
+                    height=getattr(settings, "comfyui_height", 1216),
+                    steps=getattr(settings, "comfyui_steps", 28))
+                comfy.image(wf, f"{profile['name']} {view} view").save(target)
+            except ResumeNeeded:
+                raise
+            except Exception as e:
+                comfy.log(f"{view} view skipped ({str(e)[:120]})")
+                continue
+        cut, _ = _prepare_cutout(Image.open(target), settings)
+        _cap_height(cut).save(base / f"{view}.png")
