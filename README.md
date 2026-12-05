@@ -53,8 +53,10 @@ The default Actions route costs nothing: no GPU, no paid API. Per character:
    multi-view character sheet, the tallest (standing) figure is kept.
 4. **Face edits only.** An anime face detector (lbpcascade_animeface) finds
    the face, which is refined and then repainted into expressions (happy,
-   surprised, determined, sad, angry), closed eyes and an open mouth. Only
-   the masked face pixels change, so the body is identical in every frame
+   surprised, determined, sad, angry), closed eyes and an open mouth. The
+   eye and mouth masks are measured from the drawn face (skin outline, lash
+   line, chin) rather than guessed from the detector box. Only the masked
+   face pixels change, so the body is identical in every frame
    and the character can never drift off-model mid-shot.
 5. **Animation.** The CPU animator shows the expression for each line,
    opens the mouth from the loudness of the voice track (on twos, like
