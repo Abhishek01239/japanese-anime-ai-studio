@@ -17,7 +17,8 @@ from characters.character_generator import (_character_prompt, find_reference_im
 from config.settings import load_settings
 from engine.task_manager import ResumeNeeded, TaskManager
 from image_generation.background_removal import _floodfill_mask, largest_figure, remove_background
-from image_generation.face_regions import detect_face, face_crop_box, region_mask
+from image_generation.face_regions import (_fill_holes, detect_face, face_crop_box,
+                                           feature_masks, region_mask)
 
 PROFILE = {"slug": "ren", "name": "Ren", "gender_presentation": "male", "identity_hash": "abc",
            "appearance": {"hair_style": "messy short", "hair_color": "black", "eye_color": "blue",
@@ -114,6 +115,37 @@ class TestFaceRegions(unittest.TestCase):
         self.assertLess(mouth[136, 150], 60)
         self.assertGreater(eyes[139, 150], 200)
         self.assertLess(eyes[172, 150], 60)
+
+    def test_fill_holes(self):
+        m = np.zeros((7, 7), bool)
+        m[1:6, 1:6] = True
+        m[3, 3] = False
+        filled = _fill_holes(m)
+        self.assertTrue(filled[3, 3])
+        self.assertFalse(filled[0, 0])
+
+    def test_feature_masks_follow_the_drawn_face(self):
+        # skin-coloured face whose chin ends well above the detector box bottom
+        img = Image.new("RGBA", (400, 400), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.ellipse([110, 60, 290, 280], fill=(245, 215, 190, 255))
+        d.rectangle([100, 40, 300, 100], fill=(30, 25, 40, 255))      # bangs
+        for ex in (140, 220):
+            d.ellipse([ex, 150, ex + 40, 185], fill=(40, 60, 120, 255))  # eyes
+            d.line([ex - 4, 150, ex + 44, 150], fill=(10, 10, 10, 255), width=5)
+        d.line([185, 240, 215, 240], fill=(120, 40, 40, 255), width=3)  # mouth
+        m = feature_masks(img, (100, 40, 200, 320))
+        self.assertIsNotNone(m)
+        eyes, mouth = np.asarray(m["eyes"]), np.asarray(m["mouth"])
+        self.assertGreater(eyes[167, 160], 200)
+        self.assertLess(eyes[240, 200], 60)
+        self.assertGreater(mouth[240, 200], 200)
+        self.assertLess(mouth[167, 160], 60)
+        self.assertLess(mouth[330, 200], 30)  # nothing below the chin
+
+    def test_feature_masks_give_up_without_skin(self):
+        img = Image.new("RGBA", (200, 200), (20, 20, 20, 255))
+        self.assertIsNone(feature_masks(img, (50, 50, 100, 100)))
 
 
 class TestCharacterPipeline(unittest.TestCase):

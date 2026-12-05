@@ -129,6 +129,133 @@ def face_crop_box(face: tuple[int, int, int, int], image_size: tuple[int, int],
     return left, top, left + side, top + side
 
 
+def _skin(rgba: np.ndarray) -> np.ndarray:
+    r, g, b, a = (rgba[..., i].astype(int) for i in range(4))
+    return ((a > 128) & (r > 140) & (g > 95) & (b > 65) & (r >= g) & (g >= b)
+            & (r - g < 75) & (r - b > 12) & (r + g + b < 740))
+
+
+def _fill_holes(mask: np.ndarray) -> np.ndarray:
+    """Fill enclosed holes (eyes, mouth) of a boolean mask."""
+    h, w = mask.shape
+    # pad with background so the flood from the corner reaches everything outside
+    # .copy(): Pillow 13 images made from numpy arrays share their buffer and
+    # floodfill does not write to it
+    pad = Image.fromarray(np.pad(~mask, 1, constant_values=True).astype(np.uint8) * 255,
+                          "L").copy()
+    ImageDraw.floodfill(pad, (0, 0), 128)
+    outside = np.asarray(pad)[1:h + 1, 1:w + 1] == 128
+    return ~outside
+
+
+def _largest_component(mask: np.ndarray) -> np.ndarray:
+    from image_generation.background_removal import _components
+    labels, stats = _components(mask)
+    if not stats:
+        return mask
+    best = max(range(len(stats)), key=lambda i: stats[i][4])
+    return labels == best + 1
+
+
+def _row_span(mask: np.ndarray) -> np.ndarray:
+    """Fill each row between its leftmost and rightmost True pixel."""
+    out = np.zeros_like(mask)
+    for r_ in np.where(mask.any(axis=1))[0]:
+        cols = np.nonzero(mask[r_])[0]
+        out[r_, cols[0]:cols[-1] + 1] = True
+    return out
+
+
+def feature_masks(img: Image.Image, face: tuple[int, int, int, int],
+                  feather: float = 0.035) -> dict[str, Image.Image] | None:
+    """Face, eye and mouth masks (full image size, L) measured from the face itself.
+
+    The face is the largest skin area near the detector box (the box itself
+    drifts and often runs past the chin on three-quarter views). The eye
+    line is the lowest band of dark lines (lashes, pupils) inside the face
+    outline; the mouth sits between that band and the chin. Returns None
+    when the face cannot be measured; callers then fall back to fixed
+    fractions of the box.
+    """
+    x, y, w, h = face
+    x0, y0 = max(0, x - w // 6), max(0, y)
+    x1, y1 = min(img.width, x + w + w // 6), min(img.height, y + h + h // 6)
+    step = max(1, min(x1 - x0, y1 - y0) // 160)  # analyse at ~160 px for speed
+    region = img.convert("RGBA").crop((x0, y0, x1, y1))
+    small = region.resize((max(1, region.width // step), max(1, region.height // step)),
+                          Image.NEAREST)
+    rgba = np.asarray(small)
+    skin = _skin(rgba)
+    if skin.sum() < 0.08 * skin.size:
+        return None
+    skin = _largest_component(skin)
+    outline = _row_span(_fill_holes(skin))
+    widths = outline.sum(axis=1)
+    rows = np.where(widths > 0)[0]
+    top, bottom = int(rows[0]), int(rows[-1])
+    if bottom - top < 12:
+        return None
+    # chin: last row where the face is still at least 30% of its widest
+    chin = bottom
+    for r_ in range(bottom, top, -1):
+        if widths[r_] >= 0.3 * widths.max():
+            chin = r_
+            break
+    fh = chin - top + 1
+    # eye line: rows dense with dark pixels inside the outline, upper 70%
+    lum = rgba[..., :3].astype(int).mean(axis=2)
+    dark = outline & ~skin & (lum < 120) & (rgba[..., 3] > 128)
+    density = dark.sum(axis=1) / np.maximum(widths, 1)
+    zone_lo, zone_hi = top + int(0.15 * fh), top + int(0.72 * fh)
+    zone = density[zone_lo:zone_hi]
+    if zone.size == 0 or zone.max() < 0.08:
+        return None
+    strong = np.where(zone >= 0.45 * zone.max())[0] + zone_lo
+    # lowest cluster of strong rows (hair bangs give higher clusters)
+    cluster = [int(strong[-1])]
+    for r_ in strong[::-1][1:]:
+        if cluster[-1] - r_ <= max(2, fh // 25):
+            cluster.append(int(r_))
+        else:
+            break
+    eye_top, eye_bot = min(cluster), max(cluster)
+    eye_h = max(eye_bot - eye_top, int(0.12 * fh))
+    eye_mid = (eye_top + eye_bot) / 2
+    e_top, e_bot = eye_mid - 0.7 * eye_h, eye_mid + 0.95 * eye_h
+    if chin - e_bot < 0.2 * fh:
+        return None
+    band = outline[int(e_top):int(e_bot) + 1].any(axis=0)
+    cols = np.nonzero(band)[0]
+    eye_box = [cols[0], e_top, cols[-1], e_bot]
+    low = outline[int(e_bot):chin + 1].any(axis=0)
+    lcols = np.nonzero(low)[0]
+    mid = (lcols[0] + lcols[-1]) / 2
+    span = lcols[-1] - lcols[0] + 1
+    m_top = e_bot + 0.38 * (chin - e_bot)
+    m_bot = e_bot + 0.88 * (chin - e_bot)
+    mouth_box = [mid - 0.24 * span, m_top, mid + 0.24 * span, m_bot]
+
+    def to_full(arr_or_box):
+        if isinstance(arr_or_box, np.ndarray):
+            m = Image.fromarray(arr_or_box.astype(np.uint8) * 255, "L")
+        else:
+            m = Image.new("L", small.size, 0)
+            ImageDraw.Draw(m).ellipse([float(v) for v in arr_or_box], fill=255)
+        m = m.resize(region.size, Image.BILINEAR)
+        full = Image.new("L", img.size, 0)
+        full.paste(m, (x0, y0))
+        return full
+
+    face_arr = np.asarray(Image.fromarray(outline.astype(np.uint8) * 255)
+                          .filter(ImageFilter.MaxFilter(3))) > 0
+    radius = max(1.0, feather * fh * step)
+    out = {"face": to_full(face_arr), "eyes": to_full(eye_box), "mouth": to_full(mouth_box)}
+    out = {k: v.filter(ImageFilter.GaussianBlur(radius)) for k, v in out.items()}
+    out["features"] = Image.fromarray(np.maximum(np.asarray(out["eyes"]),
+                                                 np.asarray(out["mouth"])))
+    return out
+
+
 def region_mask(size: tuple[int, int], face: tuple[int, int, int, int], region: str,
                 offset: tuple[int, int] = (0, 0), feather: float = 0.06) -> Image.Image:
     """Feathered elliptical mask (L) of a face region.

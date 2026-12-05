@@ -37,7 +37,7 @@ from characters.consistency_manager import file_sha256
 from engine.task_manager import ResumeNeeded
 from image_generation.image_validator import validate_image
 
-PIPELINE_VERSION = "cutout-v3"
+PIPELINE_VERSION = "cutout-v4"
 REFERENCE_EXTS = (".png", ".webp", ".jpg", ".jpeg")
 MAX_SPRITE_HEIGHT = 2400
 
@@ -281,7 +281,8 @@ class _Comfy:
 
 
 def _generate_with_comfy(profile, base, settings, client, reference, should_stop, log) -> dict:
-    from image_generation.face_regions import detect_face, face_crop_box, region_mask
+    from image_generation.face_regions import (detect_face, face_crop_box, feature_masks,
+                                               region_mask)
     from image_generation.workflow_manager import (build_face_edit_workflow,
                                                    build_txt2img_workflow,
                                                    build_upscale_workflow)
@@ -356,7 +357,14 @@ def _generate_with_comfy(profile, base, settings, client, reference, should_stop
     face_steps = getattr(settings, "comfyui_face_steps", 12)
     offset = (crop[0], crop[1])
 
+    # eye/mouth masks measured from the face (skin outline, lash line, chin);
+    # fixed fractions of the detector box when the face cannot be measured
+    measured = feature_masks(cutout, face)
+    comfy.log(f"face masks: {'measured' if measured else 'box fractions'}")
+
     def crop_mask(region: str) -> Image.Image:
+        if measured is not None and region in measured:
+            return measured[region].crop(crop)
         return region_mask((side, side), face, region, offset=offset)
 
     def run_face_edit(target: Path, source: Image.Image, tags: str, region: str,
