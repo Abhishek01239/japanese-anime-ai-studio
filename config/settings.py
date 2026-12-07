@@ -44,7 +44,7 @@ class Settings:
     character_generation_quality: str = "high"   # low | medium | high
     image_model: str = "animagine-xl-3.1.safetensors"
     animation_complexity: str = "medium"         # low | medium | high
-    animation_backend: str = "cpu"               # cpu | blender | opentoonz
+    animation_backend: str = "cpu"               # cpu | kaggle | blender | opentoonz
     voice_language: str = "en"
     music_volume: float = 0.18
     dialogue_volume: float = 1.0
@@ -80,6 +80,18 @@ class Settings:
     comfyui_turnaround: bool = False  # side/back views via IP-Adapter (extra models)
     # draw rough eye/mouth shapes before each face edit so expressions read strongly
     comfyui_expression_guides: bool = True
+    # real anime motion on a free Kaggle GPU (animation_backend "kaggle");
+    # needs KAGGLE_USERNAME / KAGGLE_KEY, otherwise the CPU animator is used
+    kaggle_dataset_slug: str = "anime-studio-job"
+    kaggle_kernel_slug: str = "anime-studio-animate"
+    kaggle_base_model: str = "Meina/MeinaMix_V11"
+    kaggle_width: int = 768
+    kaggle_height: int = 432
+    kaggle_fps: int = 8
+    kaggle_steps: int = 20
+    kaggle_ip_adapter_scale: float = 0.0
+    kaggle_max_rounds: int = 2
+    kaggle_poll_seconds: int = 60
     character_reference_dir: str = "assets/characters"
     rembg_model_dir: str = "models/rembg"
     face_model_dir: str = "models/face_detect"
@@ -138,6 +150,8 @@ def load_settings(config_path: str | Path | None = None, overrides: dict | None 
         s.comfyui_expression_set = os.environ["COMFYUI_EXPRESSION_SET"]
     if os.environ.get("COMFYUI_TIMEOUT_SECONDS"):
         s.comfyui_timeout_seconds = int(os.environ["COMFYUI_TIMEOUT_SECONDS"])
+    if os.environ.get("ANIMATION_BACKEND"):
+        s.animation_backend = os.environ["ANIMATION_BACKEND"]
     if os.environ.get("ANIME_DEMO") == "1":
         s.demo_mode = True
     if os.environ.get("ANIME_TTS_PROVIDER"):

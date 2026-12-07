@@ -16,6 +16,9 @@ from video_editor.youtube_publisher import YouTubePublisher
 def main():
     s = load_settings()
     print(f"Groq API key configured: {bool(s.groq_api_key)}")
+    from animation.kaggle_backend import kaggle_configured
+    print(f"Animation backend: {s.animation_backend}; Kaggle GPU credentials configured: "
+          f"{kaggle_configured()} (without them the CPU animator is used)")
     ok, msg = SupabaseClient(s.supabase_url, s.supabase_service_role_key).health_check()
     print(f"Supabase configured: {s.supabase_configured}; health: {ok} ({msg})")
     print(f"ComfyUI mode: {s.comfyui_mode}; reachable at {s.comfyui_url}: "

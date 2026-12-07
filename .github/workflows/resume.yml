@@ -63,6 +63,7 @@ jobs:
             data/production/characters
             data/production/*/backgrounds
             data/production/*/checkpoint.json
+            data/production/*/kaggle/clips
           key: anime-assets-${{ github.run_id }}
           restore-keys: |
             anime-assets-
@@ -72,6 +73,8 @@ jobs:
       - name: Resume unfinished episode
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           COMFYUI_URL: ${{ inputs.comfyui_cpu != 'false' && 'http://127.0.0.1:8188' || secrets.COMFYUI_URL }}

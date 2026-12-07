@@ -25,7 +25,7 @@ def main(argv=None) -> int:
     p.add_argument("--width", type=int, default=None)
     p.add_argument("--height", type=int, default=None)
     p.add_argument("--fps", type=int, default=None)
-    p.add_argument("--backend", default=None, choices=["cpu", "blender", "opentoonz"])
+    p.add_argument("--backend", default=None, choices=["cpu", "kaggle", "blender", "opentoonz"])
     p.add_argument("--max-runtime-seconds", type=int, default=None)
     p.add_argument("--publish", action="store_true")
     args = p.parse_args(argv)

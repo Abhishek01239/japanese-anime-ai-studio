@@ -11,12 +11,15 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import time
 from pathlib import Path
 
 import requests
 
 from animation.blender_engine import BlenderEngine, BlenderUnavailable
+from animation.kaggle_backend import (KaggleShots, KaggleUnavailable, kaggle_configured,
+                                      shot_clip_to_scene_part, split_shots)
 from animation.scene_animator import ResumeNeeded, SceneAnimator
 from audio.audio_mixer import mix_scene_audio
 from audio.sound_effects import make_music, make_sfx
@@ -323,9 +326,9 @@ class Orchestrator:
         videos = []
         blender = BlenderEngine(self.s)
         boards_by_scene = {b["scene_number"]: b for b in (boards or [])}
+        plans = []
         for scene in screenplay["scenes"]:
             n = scene["scene_number"]
-            out = self.ep_dir / "scenes" / f"scene{n}.mp4"
             scene = dict(scene)
             scene["duration_seconds"] = audio[n]["duration"]
             board = boards_by_scene.get(n)
@@ -336,8 +339,17 @@ class Orchestrator:
                 shots_path = self.ep_dir / "story" / f"scene{n}_shots.json"
                 shots_path.parent.mkdir(parents=True, exist_ok=True)
                 shots_path.write_text(json.dumps(shots, indent=2), encoding="utf-8")
+            plans.append((n, scene, shots))
 
-            def make(scene=scene, out=out, n=n):
+        clips = self._kaggle_clips(plans, profiles, backgrounds, audio)
+
+        for n, scene, shots in plans:
+            out = self.ep_dir / "scenes" / f"scene{n}.mp4"
+            sub_shots = split_shots(shots, n) if shots else []
+            scene_clips = {s["id"]: clips[s["id"]] for s in sub_shots if s["id"] in clips}
+
+            def make(scene=scene, out=out, n=n, shots=shots, sub_shots=sub_shots,
+                     scene_clips=scene_clips):
                 backend = self.s.animation_backend
                 if backend == "blender":
                     try:
@@ -347,6 +359,9 @@ class Orchestrator:
                     except BlenderUnavailable as e:
                         self.log(f"scene {n}: Blender unavailable ({e}); CPU animator used")
                 animator = SceneAnimator(self.s, profiles, backgrounds[n])
+                if scene_clips:
+                    return self._scene_from_clips(animator, scene, audio[n], shots,
+                                                  sub_shots, scene_clips, out)
 
                 def on_chunk(done, total):
                     self.cp.data.setdefault("animation_progress", {})[str(n)] = {
@@ -359,16 +374,73 @@ class Orchestrator:
                                              should_stop=self.should_stop,
                                              shots=shots)
 
+            clip_key = ",".join(sorted(scene_clips))
             _, skipped = self.tasks.run(
                 task_key("animation", f"{self.episode_key}-{n}-{self.s.audio_pipeline_version}-"
-                         f"{audio[n]['duration']:.3f}-{json.dumps(shots, sort_keys=True)}"),
+                         f"{audio[n]['duration']:.3f}-{json.dumps(shots, sort_keys=True)}-"
+                         f"{clip_key}"),
                 make, outputs=[str(out)])
             self.cp.mark_scene(n, True)
             videos.append(str(out))
-            self.log(f"animation scene {n}: done" + (" [reused]" if skipped else ""))
+            kind = (f"AI motion {len(scene_clips)}/{len(sub_shots)} shots" if scene_clips
+                    else "CPU animator")
+            self.log(f"animation scene {n}: done ({kind})" + (" [reused]" if skipped else ""))
             if self.should_stop():
                 raise ResumeNeeded("runtime budget reached between scenes")
         return videos
+
+    def _kaggle_clips(self, plans, profiles, backgrounds, audio) -> dict:
+        """Animate all shots on a free Kaggle GPU; {} when not set up or failing."""
+        if self.s.animation_backend != "kaggle":
+            return {}
+        if not kaggle_configured():
+            self.log("animation: Kaggle credentials not set (KAGGLE_USERNAME/KAGGLE_KEY); "
+                     "using the CPU animator")
+            return {}
+        try:
+            jobs = []
+            for n, scene, shots in plans:
+                if not shots:
+                    continue
+                jobs.append({"scene": scene, "timeline": audio[n]["timeline"],
+                             "duration": audio[n]["duration"], "shots": shots,
+                             "sub_shots": split_shots(shots, n), "profiles": profiles,
+                             "animator": SceneAnimator(self.s, profiles, backgrounds[n])})
+            return KaggleShots(self.s, self.ep_dir, self.cp, self.log).run(
+                jobs, should_stop=self.should_stop)
+        except ResumeNeeded:
+            raise
+        except (KaggleUnavailable, Exception) as e:  # never lose the episode over Kaggle
+            self.log(f"animation: Kaggle failed ({str(e)[:300]}); using the CPU animator")
+            return {}
+
+    def _scene_from_clips(self, animator, scene, scene_audio, shots, sub_shots, clips,
+                          out: Path) -> Path:
+        """Cut AI clips to the shot timing; shots without a clip use the CPU animator."""
+        work = self.ep_dir / "tmp" / f"scene{scene['scene_number']}_ai"
+        work.mkdir(parents=True, exist_ok=True)
+        fps = self.s.fps
+        duration = scene_audio["duration"]
+        parts = []
+        for i, sub in enumerate(sub_shots):
+            seconds = (duration - sub["start_seconds"] if i == len(sub_shots) - 1
+                       else sub["duration_seconds"])
+            part = work / f"part{i:03d}.mp4"
+            if sub["id"] in clips:
+                shot_clip_to_scene_part(clips[sub["id"]], seconds, self.s, part)
+            else:
+                start = int(round(sub["start_seconds"] * fps))
+                end = start + max(1, int(round(seconds * fps)))
+                animator._render_chunk(scene, scene_audio["timeline"], duration,
+                                       start, end, part, shots)
+            parts.append(part)
+        list_file = work / "parts.txt"
+        list_file.write_text("".join(f"file '{p.resolve()}'\n" for p in parts),
+                             encoding="utf-8")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0",
+                        "-i", str(list_file), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-r", str(fps), "-t", f"{duration:.3f}", str(out)], check=True)
+        return out
 
     def stage_assembly(self, screenplay, audio, videos) -> dict:
         out = self.ep_dir / "output" / f"{self.episode_key}.mp4"

@@ -100,6 +100,46 @@ new characters per episode.
 images, so walking is shown waist-up with a bob rather than with leg
 animation, and pointing/waving gestures are not drawn for these characters.
 
+## Real anime motion on a free Kaggle GPU
+
+GitHub's free runners have no GPU, and AI video models need one. Kaggle
+gives every phone-verified account about 30 free GPU hours a week and can
+be driven from its command-line API, so the animation step runs there while
+everything else stays on GitHub Actions:
+
+1. The CPU animator renders one keyframe per shot (the episode's own
+   characters and backgrounds, framed by the storyboard). Shots longer than
+   5 seconds are split so each AI clip starts from a fresh keyframe.
+2. The keyframes and a job file are uploaded as a **private** Kaggle dataset,
+   and `animation/kaggle/animate_kernel.py` runs as a **private** GPU kernel.
+   It animates every shot with AnimateDiff (SparseCtrl holds the first frame
+   to the keyframe; the anime checkpoint MeinaMix redraws everything in one
+   anime screencap style with real motion: hair, cloth, bodies, camera).
+3. The runner waits for the kernel, downloads the clips, smooths them to the
+   output frame rate, upscales them to 1080p and cuts them to the dialogue
+   timing. Voices, music and subtitles are added exactly as before.
+
+Setup (once):
+
+1. Create a free account at kaggle.com and verify your phone number
+   (Settings → Phone verification; GPU kernels need it).
+2. Kaggle → Settings → API → **Create New Token**. It downloads
+   `kaggle.json` with your username and key.
+3. In this repo: Settings → Secrets and variables → Actions → add
+   `KAGGLE_USERNAME` and `KAGGLE_KEY` with those two values.
+
+That's all: `animation_backend` is `kaggle` in
+`config/production_config.json`. Without the secrets, or if Kaggle fails,
+the CPU animator is used, so an episode is never lost. A 3-minute episode
+needs roughly 1.5–3 GPU hours. The GitHub job waits for Kaggle and resumes
+the same Kaggle job if it hits its own time limit.
+
+Honest limits: this is AI motion, not hand-drawn key animation. Expect some
+flicker and the occasional odd hand or face, mouths that move without exact
+lip sync, and big actions (fights, long walks) that are only suggested.
+Each clip starts from your episode's keyframe, so characters keep their
+look, but small details can drift within a clip.
+
 ## Quick start (demo, no keys)
 
 ```bash
