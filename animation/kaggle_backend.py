@@ -62,8 +62,24 @@ class KaggleUnavailable(RuntimeError):
     pass
 
 
+def _cli_env() -> dict:
+    """Environment for the kaggle CLI.
+
+    Kaggle now issues API tokens ("KGAT_...") that the CLI reads from
+    KAGGLE_API_TOKEN; older accounts have a key used with KAGGLE_USERNAME.
+    Either can be stored in the KAGGLE_KEY secret.
+    """
+    env = dict(os.environ)
+    key = env.get("KAGGLE_KEY", "")
+    if key.startswith("KGAT_") and not env.get("KAGGLE_API_TOKEN"):
+        env["KAGGLE_API_TOKEN"] = key
+        env.pop("KAGGLE_KEY", None)
+    return env
+
+
 def kaggle_configured() -> bool:
-    if os.environ.get("KAGGLE_USERNAME") and os.environ.get("KAGGLE_KEY"):
+    env = os.environ
+    if env.get("KAGGLE_USERNAME") and (env.get("KAGGLE_KEY") or env.get("KAGGLE_API_TOKEN")):
         return True
     return (Path.home() / ".kaggle" / "kaggle.json").exists()
 
@@ -74,7 +90,7 @@ def _username() -> str:
     cfg = Path.home() / ".kaggle" / "kaggle.json"
     if cfg.exists():
         return json.loads(cfg.read_text())["username"]
-    raise KaggleUnavailable("KAGGLE_USERNAME / KAGGLE_KEY are not set")
+    raise KaggleUnavailable("KAGGLE_USERNAME and KAGGLE_KEY (or KAGGLE_API_TOKEN) are not set")
 
 
 class KaggleCLI:
@@ -86,7 +102,8 @@ class KaggleCLI:
             raise KaggleUnavailable("the kaggle CLI is not installed (pip install kaggle)")
 
     def _run(self, *args, check=True, timeout=600) -> str:
-        p = subprocess.run([self.exe, *args], capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run([self.exe, *args], capture_output=True, text=True, timeout=timeout,
+                           env=_cli_env())
         out = (p.stdout or "") + (p.stderr or "")
         if check and p.returncode != 0:
             raise RuntimeError(f"kaggle {' '.join(args[:2])} failed: {out.strip()[-400:]}")
