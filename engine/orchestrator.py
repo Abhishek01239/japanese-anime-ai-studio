@@ -4,17 +4,17 @@ Stages: story -> characters -> backgrounds -> storyboard -> audio ->
 animation -> assembly -> (optional) publish. Every stage is a
 checkpointed idempotent task. When the runtime budget (default 5h30m,
 safely below the 6h GitHub Actions limit) is reached, the run saves its
-checkpoint, marks itself resumable, dispatches the resume workflow and
-exits gracefully.
+checkpoint, marks itself resumable and exits gracefully. Chaining the
+next run is NOT done here: the workflow's final step
+(``scripts/chain_resume.py``, ``if: always()``) dispatches resume.yml,
+so the chain also fires when the job is killed by the 6h limit and a
+second dispatch cannot happen.
 """
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
-
-import requests
 
 from animation.blender_engine import BlenderEngine, BlenderUnavailable
 from animation.scene_animator import ResumeNeeded, SceneAnimator
@@ -79,26 +79,6 @@ class Orchestrator:
 
     def should_stop(self) -> bool:
         return (time.time() - self.start) > self.s.runtime_limit_seconds
-
-    def trigger_resume(self) -> dict:
-        count = self.cp.next_dispatch_count()
-        if count > self.s.max_resume_dispatches:
-            return {"dispatched": False, "reason": "max resume dispatches reached"}
-        token = os.environ.get("GITHUB_TOKEN", "")
-        repo = os.environ.get("GITHUB_REPOSITORY", "")
-        if not token or not repo:
-            return {"dispatched": False,
-                    "reason": "not in GitHub Actions (no GITHUB_TOKEN/GITHUB_REPOSITORY); "
-                              "resume manually with: python main.py --resume --episode-key "
-                              + self.episode_key}
-        ref = os.environ.get("GITHUB_REF_NAME", "main")
-        r = requests.post(
-            f"https://api.github.com/repos/{repo}/actions/workflows/resume.yml/dispatches",
-            headers={"Authorization": f"Bearer {token}",
-                     "Accept": "application/vnd.github+json"},
-            json={"ref": ref, "inputs": {"episode_key": self.episode_key}}, timeout=30)
-        return {"dispatched": r.status_code == 204, "http_status": r.status_code,
-                "dispatch_count": count}
 
     def _db_asset(self, stored: dict, source: str, metadata: dict | None = None):
         if self.supabase.is_configured():
@@ -458,7 +438,11 @@ class Orchestrator:
             self.log(f"episode {self.episode_key}: completed -> {final['path']}")
         except ResumeNeeded as e:
             self.cp.set_stage(self.cp.data.get("stage", "animation"), status="resumable")
-            dispatch = self.trigger_resume()
+            # No dispatch here: scripts/chain_resume.py (workflow step,
+            # if: always()) dispatches the next run, including after a
+            # hard 6h timeout that never reaches this handler.
+            dispatch = {"dispatched": False,
+                        "reason": "chained by workflow step scripts/chain_resume.py"}
             self.result.update({"status": "resumable", "reason": str(e), "resume": dispatch})
             self.log(f"episode {self.episode_key}: resumable ({e}); resume dispatch: {dispatch}")
         except Exception as e:

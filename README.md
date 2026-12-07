@@ -141,8 +141,20 @@ Output: `data/production/demo-episode/output/demo-episode.mp4`
   per-task status, retries and hashes after each task.
 - At the runtime budget (default **5h30m**, safely below the 6h job
   limit) the run finishes its current chunk, saves the checkpoint,
-  marks itself `resumable`, dispatches `resume.yml` via the GitHub API
-  (guarded by `max_resume_dispatches` against loops), and exits.
+  marks itself `resumable` and exits.
+- Continuous chain: the last step of both `anime.yml` and `resume.yml`
+  (`Chain next run if episode unfinished`, `if: always()`) runs
+  `scripts/chain_resume.py`. It dispatches `resume.yml` immediately
+  when the checkpoint is `resumable` or `in_progress` -- including
+  after a hard 6h timeout, where the orchestrator never gets a chance
+  to dispatch. It does nothing for a `completed` or `failed` episode,
+  and stops after `max_resume_dispatches` (10). The next run waits on
+  the shared `anime-production` concurrency group until this job's
+  cache save finishes, then resumes from where the last run stopped.
+- The cache saves the whole `data/production` directory (checkpoint,
+  story, audio, scenes, output -- `tmp/` excluded), because a task is
+  only skipped when its output file still exists with a matching hash.
+  Caching only the checkpoint made a resumed run redo finished scenes.
 - `resume.yml` also runs every 6 hours as a safety net and picks the
   latest resumable episode from Supabase. Concurrency groups prevent
   duplicate simultaneous productions.
