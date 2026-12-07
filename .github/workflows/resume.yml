@@ -104,10 +104,15 @@ jobs:
       # ends unfinished (runtime budget, 6h timeout, or hard failure of
       # the resume step). The script does nothing for a completed or
       # failed episode, and stops after max_resume_dispatches (10).
+      # A completed episode starts the next episode (continuous production)
+      # when GROQ_API_KEY is set, unless the repo variable ANIME_CONTINUOUS
+      # is false.
       # The next run waits on the shared concurrency group until this
       # job's cache save finishes, so it resumes from finished work.
-      - name: Chain next run if episode unfinished
+      - name: Chain next run (resume, or start the next episode)
         if: always()
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ANIME_CONTINUOUS: ${{ vars.ANIME_CONTINUOUS }}
         run: python scripts/chain_resume.py || true

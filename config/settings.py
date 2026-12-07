@@ -58,6 +58,9 @@ class Settings:
     # Hard safety threshold: stop and checkpoint well before the 6h Actions limit.
     runtime_limit_seconds: int = 5 * 3600 + 30 * 60
     max_resume_dispatches: int = 10
+    # start the next episode as soon as one finishes (needs GROQ_API_KEY so each
+    # episode gets a new story; stop it with the repo variable ANIME_CONTINUOUS=false)
+    continuous_episodes: bool = True
     groq_model: str = "llama-3.3-70b-versatile"
     comfyui_url: str = "http://127.0.0.1:8188"
     # external = call a GPU ComfyUI server; cpu_actions = ComfyUI runs with

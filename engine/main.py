@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import date
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -50,7 +50,8 @@ def main(argv=None) -> int:
             return 0
     episode_key = episode_key or (
         "demo-episode" if settings.demo_mode
-        else f"episode-{date.today():%Y%m%d}-{settings.genre}")
+        # minute precision: continuous runs can start several episodes a day
+        else f"episode-{datetime.now(timezone.utc):%Y%m%d-%H%M}-{settings.genre}")
     result = Orchestrator(settings, episode_key).run()
     print(json.dumps(result, indent=2, default=str))
     return 0 if result["status"] in ("completed", "resumable") else 1

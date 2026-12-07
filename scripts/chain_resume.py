@@ -64,12 +64,78 @@ def dispatch_resume(repo: str, ref: str, token: str, episode_key: str) -> int:
         return resp.status
 
 
+def newest_checkpoint(work_dir: str | Path):
+    """(checkpoint_path, data) of the most recently updated episode, any status."""
+    found = []
+    for cp_path in Path(work_dir).glob("*/checkpoint.json"):
+        try:
+            data = json.loads(cp_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if data.get("episode_key"):
+            found.append((data.get("updated_at", 0), cp_path, data))
+    if not found:
+        return None, None
+    _, cp_path, data = sorted(found, key=lambda c: c[0])[-1]
+    return cp_path, data
+
+
+def dispatch_new_episode(repo: str, ref: str, token: str, genre: str) -> int:
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/actions/workflows/anime.yml/dispatches",
+        data=json.dumps({"ref": ref, "inputs": {
+            "genre": genre, "demo": "false", "comfyui_cpu": "true"}}).encode("utf-8"),
+        headers={"Authorization": f"Bearer {token}",
+                 "Accept": "application/vnd.github+json",
+                 "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.status
+
+
+def maybe_next_episode(settings) -> int:
+    """Continuous production: a finished episode starts the next one, once."""
+    cp_path, data = newest_checkpoint(settings.work_dir)
+    if data is None or data.get("status") != "completed":
+        print("chain: newest episode is not completed; no new episode started")
+        return 0
+    key = data["episode_key"]
+    if data.get("next_episode_dispatched"):
+        print(f"chain: the episode after {key} was already started")
+        return 0
+    if not settings.continuous_episodes or \
+            os.environ.get("ANIME_CONTINUOUS", "").lower() in ("false", "0", "no", "off"):
+        print("chain: continuous episodes are switched off")
+        return 0
+    if settings.demo_mode or not settings.groq_api_key or key == "demo-episode":
+        # without a story key every episode would be the same demo story
+        print("chain: no GROQ_API_KEY (or demo mode); not starting another episode")
+        return 0
+    token = os.environ.get("GITHUB_TOKEN", "")
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    if not token or not repo:
+        print("chain: no GITHUB_TOKEN/GITHUB_REPOSITORY; not starting another episode")
+        return 0
+    # mark first: a failing next run must not make every later run start another
+    data["next_episode_dispatched"] = True
+    cp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    try:
+        status = dispatch_new_episode(repo, os.environ.get("GITHUB_REF_NAME", "main"),
+                                      token, settings.genre)
+    except Exception as e:
+        print(f"chain: starting the next episode failed: {e}; the weekly schedule remains")
+        return 0
+    print(f"chain: {key} completed; started the next episode (HTTP {status})")
+    return 0
+
+
 def main() -> int:
     settings = load_settings()
     cp_path, data = find_resumable(settings.work_dir)
     if data is None:
-        print("chain: nothing resumable found; no next run dispatched")
-        return 0
+        print("chain: nothing resumable found")
+        return maybe_next_episode(settings)
     episode_key = data["episode_key"]
     if data.get("status") == "completed":
         print(f"chain: episode {episode_key} completed; no next run dispatched")

@@ -140,6 +140,20 @@ lip sync, and big actions (fights, long walks) that are only suggested.
 Each clip starts from your episode's keyframe, so characters keep their
 look, but small details can drift within a clip.
 
+## Continuous production
+
+Runs chain into each other with no gaps:
+
+- An unfinished episode (6-hour job limit, runtime budget) starts a resume
+  run as soon as the current run ends.
+- A finished episode immediately starts the **next episode** (new story,
+  next part of the series), so the channel keeps producing on its own.
+  This needs `GROQ_API_KEY`; without it every episode would be the same
+  demo story, so nothing is started.
+- To pause it, add the repository variable `ANIME_CONTINUOUS` = `false`
+  (Settings → Secrets and variables → Actions → Variables). Delete it, or
+  set it to `true`, to resume. The weekly schedule stays as a safety net.
+
 ## Quick start (demo, no keys)
 
 ```bash
