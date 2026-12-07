@@ -56,17 +56,21 @@ jobs:
           key: anime-helper-models-v1
       - name: Download free anime helper models (skipped when cached)
         run: python scripts/download_aux_models.py
-      - name: Cache generated character and background assets
+      # Cache the WHOLE production state, not just characters/backgrounds:
+      # a resumed run can only skip a finished scene/audio task if its
+      # output file still exists with a matching hash (see TaskManager).
+      # Caching only checkpoint.json made the next run redo finished
+      # scenes. tmp/ holds throwaway frame chunks, so it is excluded.
+      - name: Cache production state (checkpoint, story, audio, scenes, output)
         uses: actions/cache@v4
         with:
           path: |
-            data/production/characters
-            data/production/*/backgrounds
-            data/production/*/checkpoint.json
-            data/production/*/kaggle/clips
-          key: anime-assets-${{ github.run_id }}
+            data/production
+            !data/production/*/tmp
+            !data/production/*/tmp/**
+          key: anime-production-${{ github.run_id }}
           restore-keys: |
-            anime-assets-
+            anime-production-
       - name: Start ComfyUI in CPU mode
         if: ${{ inputs.comfyui_cpu != 'false' }}
         run: bash scripts/setup_comfyui_cpu.sh
@@ -96,3 +100,14 @@ jobs:
             data/production/*/production.log
             ComfyUI/comfyui.log
           if-no-files-found: ignore
+      # Continuous chain: start the next run immediately when this one
+      # ends unfinished (runtime budget, 6h timeout, or hard failure of
+      # the resume step). The script does nothing for a completed or
+      # failed episode, and stops after max_resume_dispatches (10).
+      # The next run waits on the shared concurrency group until this
+      # job's cache save finishes, so it resumes from finished work.
+      - name: Chain next run if episode unfinished
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/chain_resume.py || true

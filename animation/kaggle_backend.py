@@ -291,6 +291,7 @@ class KaggleShots:
             if clip is not None:
                 shutil.copy2(clip, self.clips / f"{sid}.mp4")
                 got.append(sid)
+        shutil.rmtree(out, ignore_errors=True)  # clips are kept; no duplicate in the cache
         return got, status.get("failed", {})
 
     def run(self, scene_jobs: list[dict], should_stop=lambda: False) -> dict[str, Path]:
