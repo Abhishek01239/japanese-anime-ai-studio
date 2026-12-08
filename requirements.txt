@@ -7,3 +7,4 @@ onnxruntime>=1.16
 # OpenCV 5 dropped the cascade detector used for anime face detection
 opencv-python-headless>=4.8,<5
 kaggle>=1.6  # free GPU animation via Kaggle kernels
+six  # imported by the kaggle CLI but not declared as its dependency

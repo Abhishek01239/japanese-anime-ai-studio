@@ -106,7 +106,9 @@ class KaggleCLI:
                            env=_cli_env())
         out = (p.stdout or "") + (p.stderr or "")
         if check and p.returncode != 0:
-            raise RuntimeError(f"kaggle {' '.join(args[:2])} failed: {out.strip()[-400:]}")
+            lines = [l for l in out.strip().splitlines() if l.strip()]
+            # the last lines hold the actual error (e.g. a Python exception)
+            raise RuntimeError(f"kaggle {' '.join(args[:2])} failed: " + " | ".join(lines[-4:])[-500:])
         return out
 
     def dataset_status(self, ref: str) -> str | None:
