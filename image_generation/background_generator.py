@@ -6,6 +6,7 @@ Reusable backgrounds are cached by location key.
 from __future__ import annotations
 
 import hashlib
+import json
 import random
 from pathlib import Path
 
@@ -123,44 +124,96 @@ def _draw_near(key, w, h, rng):
     return img
 
 
+BACKGROUND_VERSION = "paint-v2"
+# SDXL is trained on ~1 megapixel buckets; 1344x768 is its 16:9 bucket. Smaller
+# sizes (the old 768x432) come out smeared and off-colour.
+SDXL_WIDE = (1344, 768)
+BG_NEGATIVE = ("1girl, 1boy, people, person, character, crowd, text, watermark, signature, "
+               "lowres, blurry, jpeg artifacts, worst quality, low quality, 3d, realistic")
+
+
+def _cover(img, w: int, h: int, anchor_y: float = 0.4):
+    """Scale to cover w x h without distortion, then crop (keep a little more ground)."""
+    scale = max(w / img.width, h / img.height)
+    big = img.resize((max(w, round(img.width * scale)), max(h, round(img.height * scale))),
+                     Image.LANCZOS)
+    left = (big.width - w) // 2
+    top = int((big.height - h) * anchor_y)
+    return big.crop((left, top, left + w, top + h))
+
+
+def _paint_background(scene, settings, comfy_client, cache_key, out_dir):
+    """One painted anime background from SDXL (+ anime ESRGAN upscale)."""
+    import io
+    from image_generation.workflow_manager import build_txt2img_workflow, build_upscale_workflow
+    seed = int(hashlib.sha256(cache_key.encode()).hexdigest()[:8], 16) % (2 ** 31)
+    prompt = (f"no humans, scenery, {scene.get('background') or scene.get('location', '')}, "
+              f"{scene.get('location', '')}, anime background art, detailed background, "
+              f"wide shot, {settings.visual_style}, masterpiece, best quality, very aesthetic")
+    wf = build_txt2img_workflow(prompt, BG_NEGATIVE, settings.image_model, seed,
+                                width=SDXL_WIDE[0], height=SDXL_WIDE[1],
+                                steps=getattr(settings, "comfyui_steps", 28))
+    timeout = getattr(settings, "comfyui_timeout_seconds", 3600)
+    imgs = comfy_client.run_workflow(wf, timeout_seconds=timeout)
+    if not imgs:
+        raise RuntimeError("ComfyUI returned no background image")
+    painted = Image.open(io.BytesIO(imgs[0])).convert("RGB")
+    if getattr(settings, "comfyui_upscale", True):
+        try:  # crisper lines when the camera pushes in; skipped if the model is missing
+            raw = out_dir / f"{cache_key}_raw.png"
+            painted.save(raw)
+            up = comfy_client.run_workflow(build_upscale_workflow(
+                comfy_client.upload_image(raw),
+                getattr(settings, "comfyui_upscale_model", "RealESRGAN_x4plus_anime_6B.pth")),
+                timeout_seconds=timeout)
+            if up:
+                painted = Image.open(io.BytesIO(up[0])).convert("RGB")
+            raw.unlink(missing_ok=True)
+        except Exception:
+            pass
+    return painted
+
+
 def generate_background(scene: dict, out_dir: str | Path, width: int, height: int,
                         comfy_client=None, settings=None) -> dict:
+    """Background layers for one location.
+
+    With ComfyUI the whole background is one painted SDXL scene and the
+    mid/near layers are empty, so nothing is drawn over the painting. The
+    painting is stored at the size of the animator's parallax layer (1.5 x
+    1.2 of the frame) so camera moves never stretch it. Without ComfyUI the
+    simple procedural layers are used.
+    """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     key = location_key(scene)
-    cache_key = slugify(f"{key}-{scene.get('background','')[:40]}") or key
+    cache_key = slugify(f"{key}-{scene.get('background','')[:40]}-{BACKGROUND_VERSION}") or key
     layer_paths = {name: out_dir / f"{cache_key}_{name}.png" for name in ("far", "mid", "near")}
-    if all(p.exists() for p in layer_paths.values()):
+    meta_path = out_dir / f"{cache_key}.json"
+    if all(p.exists() for p in layer_paths.values()) and meta_path.exists():
+        source = json.loads(meta_path.read_text(encoding="utf-8")).get("source", "cache")
         return {"key": key, "layers": {k: str(v) for k, v in layer_paths.items()},
-                "source": "cache", "reused": True}
+                "source": source, "reused": True}
     source = "procedural_cpu"
+    error = None
     if comfy_client is not None and comfy_client.is_available() and settings is not None:
         try:
-            from image_generation.workflow_manager import build_txt2img_workflow
-            from PIL import Image as PILImage
-            import io
-            seed = int(hashlib.sha256(cache_key.encode()).hexdigest()[:8], 16) % (2 ** 31)
-            cpu_mode = getattr(settings, "comfyui_mode", "external") == "cpu_actions"
-            gen_w = 768 if cpu_mode else min(width, 1344)
-            gen_h = 432 if cpu_mode else min(height, 768)
-            wf = build_txt2img_workflow(
-                f"{settings.visual_style}, anime background art, {scene.get('background','')}, "
-                "no characters, detailed environment",
-                "people, characters, text, watermark", settings.image_model,
-                seed, width=gen_w, height=gen_h,
-                steps=getattr(settings, "comfyui_steps", 28))
-            imgs = comfy_client.run_workflow(
-                wf, timeout_seconds=getattr(settings, "comfyui_timeout_seconds", 3600))
-            if imgs:
-                far = PILImage.open(io.BytesIO(imgs[0])).convert("RGBA").resize((width, height))
-                far.save(layer_paths["far"])
-                source = "comfyui"
-        except Exception:
+            painted = _paint_background(scene, settings, comfy_client, cache_key, out_dir)
+            # the animator draws the far layer 1.25x the 1.2x stage width
+            _cover(painted, int(width * 1.5), int(height * 1.2)).convert("RGBA").save(
+                layer_paths["far"])
+            empty = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            empty.save(layer_paths["mid"])
+            empty.save(layer_paths["near"])
+            source = "comfyui"
+        except Exception as e:
+            error = str(e)[:200]
             source = "procedural_cpu"
-    rng = random.Random(hashlib.sha256(cache_key.encode()).hexdigest())
     if source != "comfyui":
+        rng = random.Random(hashlib.sha256(cache_key.encode()).hexdigest())
         _draw_far(key, width, height, rng).save(layer_paths["far"])
-    _draw_mid(key, width, height, rng).save(layer_paths["mid"])
-    _draw_near(key, width, height, rng).save(layer_paths["near"])
+        _draw_mid(key, width, height, rng).save(layer_paths["mid"])
+        _draw_near(key, width, height, rng).save(layer_paths["near"])
+    meta_path.write_text(json.dumps({"source": source, "error": error}), encoding="utf-8")
     return {"key": key, "layers": {k: str(v) for k, v in layer_paths.items()},
-            "source": source, "reused": False}
+            "source": source, "reused": False, "error": error}

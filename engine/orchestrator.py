@@ -35,7 +35,7 @@ from database.storage_manager import StorageManager
 from database.supabase_client import SupabaseClient
 from engine.checkpoint_manager import CheckpointManager
 from engine.task_manager import TaskManager, task_key
-from image_generation.background_generator import generate_background
+from image_generation.background_generator import BACKGROUND_VERSION, generate_background
 from image_generation.comfyui_client import ComfyUIClient
 from story.screenplay import build_screenplay
 from story.series_manager import SeriesManager
@@ -241,14 +241,16 @@ class Orchestrator:
                 return generate_background(scene, bg_dir, self.s.width, self.s.height,
                                            self.comfy, self.s)
 
-            tid = task_key("background", f"{self.episode_key}-{scene['scene_number']}")
+            tid = task_key("background", f"{self.episode_key}-{scene['scene_number']}-"
+                                         f"{BACKGROUND_VERSION}")
             bg, skipped = self.tasks.run(tid, make)
             if skipped or bg is None:
                 bg = generate_background(scene, bg_dir, self.s.width, self.s.height,
                                          self.comfy, self.s)
             backgrounds[scene["scene_number"]] = bg
             self.log(f"background scene {scene['scene_number']}: {bg['key']} "
-                     f"({'reused' if bg.get('reused') else bg['source']})")
+                     f"({'reused ' if bg.get('reused') else ''}{bg['source']})"
+                     + (f" - ComfyUI failed: {bg['error']}" if bg.get("error") else ""))
         return backgrounds
 
     def stage_storyboard(self, screenplay) -> list:
