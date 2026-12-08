@@ -124,7 +124,7 @@ def _draw_near(key, w, h, rng):
     return img
 
 
-BACKGROUND_VERSION = "paint-v2"
+BACKGROUND_VERSION = "paint-v3"
 # SDXL is trained on ~1 megapixel buckets; 1344x768 is its 16:9 bucket. Smaller
 # sizes (the old 768x432) come out smeared and off-colour.
 SDXL_WIDE = (1344, 768)
@@ -132,8 +132,8 @@ BG_NEGATIVE = ("1girl, 1boy, people, person, character, crowd, text, watermark, 
                "lowres, blurry, jpeg artifacts, worst quality, low quality, 3d, realistic")
 
 
-def _cover(img, w: int, h: int, anchor_y: float = 0.4):
-    """Scale to cover w x h without distortion, then crop (keep a little more ground)."""
+def _cover(img, w: int, h: int, anchor_y: float = 0.85):
+    """Scale to cover w x h without distortion; crop mostly from the sky (keep the ground)."""
     scale = max(w / img.width, h / img.height)
     big = img.resize((max(w, round(img.width * scale)), max(h, round(img.height * scale))),
                      Image.LANCZOS)
@@ -147,9 +147,11 @@ def _paint_background(scene, settings, comfy_client, cache_key, out_dir):
     import io
     from image_generation.workflow_manager import build_txt2img_workflow, build_upscale_workflow
     seed = int(hashlib.sha256(cache_key.encode()).hexdigest()[:8], 16) % (2 ** 31)
+    # eye level with open ground in front: characters are composited standing on it
     prompt = (f"no humans, scenery, {scene.get('background') or scene.get('location', '')}, "
-              f"{scene.get('location', '')}, anime background art, detailed background, "
-              f"wide shot, {settings.visual_style}, masterpiece, best quality, very aesthetic")
+              f"{scene.get('location', '')}, eye level, empty ground in foreground, "
+              f"horizon, anime background art, detailed background, wide shot, "
+              f"{settings.visual_style}, masterpiece, best quality, very aesthetic")
     wf = build_txt2img_workflow(prompt, BG_NEGATIVE, settings.image_model, seed,
                                 width=SDXL_WIDE[0], height=SDXL_WIDE[1],
                                 steps=getattr(settings, "comfyui_steps", 28))
