@@ -90,17 +90,19 @@ class GroqStoryGenerator:
                           "response_format": {"type": "json_object"},
                           "temperature": 0.8},
                     timeout=self.timeout)
-                if resp.status_code in (400, 404) and self._model_gone(resp):
+                status = getattr(resp, "status_code", 200)
+                if status in (400, 404) and self._model_gone(resp):
                     replacement = self._available_model()
                     if replacement and replacement != self.model:
                         print(f"Groq model {self.model} is no longer available; "
                               f"using {replacement}", flush=True)
                         self.model = replacement
                         continue
-                if resp.status_code >= 400:
+                if status >= 400:
                     raise StoryGenerationError(
-                        f"Groq HTTP {resp.status_code} for model {self.model}: "
-                        f"{resp.text[:300]}")
+                        f"Groq HTTP {status} for model {self.model}: "
+                        f"{getattr(resp, 'text', '')[:300]}")
+                resp.raise_for_status()
                 content = resp.json()["choices"][0]["message"]["content"]
                 data = json.loads(content)
                 ok, errors = validate_story(data)
@@ -118,7 +120,7 @@ class GroqStoryGenerator:
     def _model_gone(resp) -> bool:
         if resp.status_code == 404:
             return True
-        text = resp.text.lower()
+        text = getattr(resp, "text", "").lower()
         return "decommissioned" in text or "model_not_found" in text or "does not exist" in text
 
     def _available_model(self) -> str | None:
