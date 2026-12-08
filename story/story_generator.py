@@ -38,6 +38,23 @@ class StoryGenerationError(RuntimeError):
     pass
 
 
+# Groq retires models regularly; when the configured one is gone (HTTP 404 or
+# "model_decommissioned"), the best available chat model is picked instead.
+MODEL_PREFERENCE = ["gpt-oss-120b", "llama-3.3-70b", "llama-4-maverick", "kimi-k2",
+                    "qwen3", "llama-4-scout", "gpt-oss-20b", "llama-3.1-8b"]
+NON_CHAT = ("whisper", "tts", "guard", "embed", "compound", "orpheus", "playai",
+            "distil", "safeguard")
+
+
+def pick_groq_model(model_ids: list[str]) -> str | None:
+    chat = [m for m in model_ids if not any(x in m.lower() for x in NON_CHAT)]
+    for want in MODEL_PREFERENCE:
+        for m in chat:
+            if want in m.lower():
+                return m
+    return chat[0] if chat else None
+
+
 class GroqStoryGenerator:
     def __init__(self, api_key: str, model: str = "llama-3.3-70b-versatile",
                  timeout: int = 120, max_retries: int = 3, session=None):
@@ -73,7 +90,17 @@ class GroqStoryGenerator:
                           "response_format": {"type": "json_object"},
                           "temperature": 0.8},
                     timeout=self.timeout)
-                resp.raise_for_status()
+                if resp.status_code in (400, 404) and self._model_gone(resp):
+                    replacement = self._available_model()
+                    if replacement and replacement != self.model:
+                        print(f"Groq model {self.model} is no longer available; "
+                              f"using {replacement}", flush=True)
+                        self.model = replacement
+                        continue
+                if resp.status_code >= 400:
+                    raise StoryGenerationError(
+                        f"Groq HTTP {resp.status_code} for model {self.model}: "
+                        f"{resp.text[:300]}")
                 content = resp.json()["choices"][0]["message"]["content"]
                 data = json.loads(content)
                 ok, errors = validate_story(data)
@@ -86,6 +113,24 @@ class GroqStoryGenerator:
                 if attempt < self.max_retries - 1:
                     time.sleep(min(2 ** attempt * 2, 30))
         raise StoryGenerationError(f"Groq story generation failed: {last_err}")
+
+    @staticmethod
+    def _model_gone(resp) -> bool:
+        if resp.status_code == 404:
+            return True
+        text = resp.text.lower()
+        return "decommissioned" in text or "model_not_found" in text or "does not exist" in text
+
+    def _available_model(self) -> str | None:
+        try:
+            r = self.session.get(GROQ_URL.rsplit("/chat/", 1)[0] + "/models",
+                                 headers={"Authorization": f"Bearer {self.api_key}"},
+                                 timeout=30)
+            r.raise_for_status()
+            return pick_groq_model([m["id"] for m in r.json().get("data", [])
+                                    if m.get("active", True)])
+        except Exception:
+            return None
 
 
 class DemoStoryGenerator:
