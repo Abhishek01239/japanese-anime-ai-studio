@@ -33,22 +33,45 @@ if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ ! -f /mnt/anime-swap ]; then
   free -h | head -3
 fi
 
-echo "installing CPU PyTorch and ComfyUI dependencies"
+# An NVIDIA GPU (e.g. an AI agent's own machine) makes SDXL ~50x faster:
+# use CUDA PyTorch and drop --cpu. GitHub runners have none, so they stay on CPU.
+GPU=0
+if [ "${COMFYUI_FORCE_CPU:-0}" != "1" ] && command -v nvidia-smi >/dev/null \
+    && nvidia-smi -L 2>/dev/null | grep -q GPU; then
+  GPU=1
+fi
 python -m pip install --upgrade pip
-python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+if [ "$GPU" = "1" ]; then
+  echo "NVIDIA GPU found: installing CUDA PyTorch and ComfyUI dependencies"
+  python -c "import torch,sys; sys.exit(0 if torch.cuda.is_available() else 1)" 2>/dev/null \
+    || python -m pip install torch torchvision torchaudio
+else
+  echo "installing CPU PyTorch and ComfyUI dependencies"
+  python -m pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+fi
 python -m pip install -r "$COMFY_DIR/requirements.txt" huggingface_hub
 
 echo "downloading models"
 python scripts/download_comfyui_models.py "$COMFY_DIR"
 
-echo "starting ComfyUI in CPU mode"
 cd "$COMFY_DIR"
 # SDXL in fp32 needs ~14 GB of RAM on CPU, which a 16 GB runner cannot spare.
 # Keep weights in bf16 (ComfyUI casts each layer to fp32 for the maths on
 # CPU), roughly halving model memory. Override with COMFYUI_EXTRA_ARGS.
-EXTRA_ARGS="${COMFYUI_EXTRA_ARGS:---bf16-unet --bf16-text-enc}"
+if [ "$GPU" = "1" ]; then
+  echo "starting ComfyUI on the GPU"
+  DEVICE_ARGS=""
+  EXTRA_ARGS="${COMFYUI_EXTRA_ARGS:-}"
+else
+  echo "starting ComfyUI in CPU mode"
+  DEVICE_ARGS="--cpu"
+  EXTRA_ARGS="${COMFYUI_EXTRA_ARGS:---bf16-unet --bf16-text-enc}"
+fi
+if curl -sf http://127.0.0.1:8188/system_stats >/dev/null; then
+  echo "ComfyUI is already running"; cd - >/dev/null; exit 0
+fi
 # shellcheck disable=SC2086
-nohup python main.py --cpu $EXTRA_ARGS --listen 127.0.0.1 --port 8188 > comfyui.log 2>&1 &
+nohup python main.py $DEVICE_ARGS $EXTRA_ARGS --listen 127.0.0.1 --port 8188 > comfyui.log 2>&1 &
 echo $! > comfyui.pid
 cd - >/dev/null
 

@@ -122,6 +122,26 @@ class TestGivenStory(unittest.TestCase):
             self.assertEqual(called, [])
 
 
+class TestAnimateEntry(unittest.TestCase):
+    def test_story_choice(self):
+        import os
+        import animate
+        ns = SimpleNamespace(story=None, story_file=None)
+        old = os.environ.pop("GROQ_API_KEY", None)
+        try:
+            args, what = animate.pick_story(ns)
+            self.assertEqual(args[0], "--story-file")
+            self.assertIn("example", what)
+            os.environ["GROQ_API_KEY"] = "k"
+            self.assertEqual(animate.pick_story(ns)[0], [])
+            ns.story = "text"
+            self.assertEqual(animate.pick_story(ns)[0], ["--story", "text"])
+        finally:
+            os.environ.pop("GROQ_API_KEY", None)
+            if old is not None:
+                os.environ["GROQ_API_KEY"] = old
+
+
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg required")
 class TestGivenStoryEndToEnd(unittest.TestCase):
     def test_given_story_renders_and_leaves_series_alone(self):

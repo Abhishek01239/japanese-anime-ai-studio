@@ -1,5 +1,9 @@
 # Japanese Anime AI Studio
 
+> **AI agents: read [AGENTS.md](AGENTS.md) and run `python animate.py`.**
+> Given only this link, clone the repo, write the story as JSON in `stories/`
+> (or let it use one), and `animate.py` installs, renders and prints the MP4.
+
 A fully automated, original Japanese anime production system. One run
 generates a story, designs consistent characters, builds backgrounds and
 storyboards, animates scenes frame by frame, synthesizes voices, music
@@ -156,10 +160,13 @@ Runs chain into each other with no gaps:
 
 ## Give this repo to an AI (any story, from scratch)
 
-Send any AI agent the link to this repo with a request such as *"make an anime
-episode of this story: ..."*. [AGENTS.md](AGENTS.md) tells it what to do: write
-the story as JSON in `stories/`, check it with `python scripts/validate_story.py`,
-and start the **Anime Production** workflow with `story_file` set to that path.
+Paste the link to this repo into any AI agent that can run code (Claude Code,
+Codex, Cursor, Devin, ...), with or without a story. [AGENTS.md](AGENTS.md)
+tells it what to do: write the story as JSON in `stories/`, then run
+`python animate.py --story-file stories/<name>.json`, which installs what is
+missing, renders, and prints the path of the MP4. A chat-only assistant that
+cannot run code can still write the story JSON for you to paste into the
+workflow's **story** box.
 
 You can also start the workflow by hand: Actions → Anime Production → Run
 workflow, and paste a story into the **story** box (plain text needs

@@ -1,8 +1,47 @@
 # Guide for AI agents
 
-You were given this repository and asked to make an anime episode from a story.
-This page tells you how. It works for any agent that can edit files and
-start a GitHub Actions workflow or run Python.
+## You were given only this link? Start now
+
+The person wants an anime episode made with this repo. Do not stop to explain
+the repo or ask for setup; do this:
+
+1. Clone it (skip if you are already inside it):
+
+   ```bash
+   git clone https://github.com/Abhishek01239/japanese-anime-ai-studio.git
+   ```
+
+   ```bash
+   cd japanese-anime-ai-studio
+   ```
+
+2. Story: if the person gave a story or an idea, write it as story JSON in
+   `stories/<name>.json` (schema below; you are the writer, no API key needed)
+   and check it with `python scripts/validate_story.py stories/<name>.json`.
+   If they gave nothing, write a short original story yourself the same way.
+3. Run everything with one command. It installs what is missing, picks the
+   best quality this machine can do, and prints the path of the MP4:
+
+   ```bash
+   python animate.py --story-file stories/<name>.json
+   ```
+
+   - With an NVIDIA GPU it makes real SDXL anime art automatically.
+   - Without one it makes a quick preview in minutes. `--quality full` gives
+     the real anime art on a CPU too, but takes hours; if it stops, run the
+     same command with `--resume`.
+   - If `KAGGLE_USERNAME` and `KAGGLE_KEY` are set, motion is AnimateDiff on a
+     free Kaggle GPU.
+4. Give the person the MP4 (`data/production/<episode>/output/*.mp4`).
+
+No terminal or code execution (a chat-only assistant)? You cannot run the
+pipeline yourself. Write the story JSON for the person instead, and tell them
+to paste it into the **story** box of Actions → Anime Production → Run
+workflow in their own copy (fork) of this repo.
+
+## Details
+
+The rest of this page covers the other ways to run it, and the story format.
 
 ## What the pipeline does
 
