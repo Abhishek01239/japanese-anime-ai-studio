@@ -209,12 +209,14 @@ class Stage:
                           x[nm], x[nm], facing)
                 if act in MOVING:
                     target = self._walk_target(nm, text, x, slots, i, beats[nm])
-                    speed = (RUN_SPEED if act == "run" else WALK_SPEED) * self.H
+                    from animation.rig2d.gait import speed as gait_speed, style_for
+                    leg = self.chars[nm].thigh + self.chars[nm].shin
+                    speed = gait_speed(style_for(act, emo), leg) * self.scale[nm]
                     if not beats[nm] and re.search(r"enter|arriv|comes? in|approach", text.lower()):
                         b0.x_from = x[nm] = -self.W * 0.1 if slots[nm] < cx else self.bw + self.W * 0.1
                         target = slots[nm]
                     dist = abs(target - x[nm])
-                    walk_t = min(end - start, max(0.8, dist / speed))
+                    walk_t = min(end - start, max(0.8, dist / speed + 0.3))
                     b0.x_from, b0.x_to = x[nm], target
                     if end - start > walk_t + 0.3:
                         b1 = Beat(start + walk_t, end, "idle", emo, speaking, b0.text, target,
@@ -227,7 +229,9 @@ class Stage:
                 else:
                     beats[nm].append(b0)
         return {nm: Performer(nm, beats[nm], seed=_seed(nm), envelope=self.envelope,
-                              fps=self.fps) for nm in names}
+                              fps=self.fps, scale=self.scale[nm],
+                              leg=self.chars[nm].thigh + self.chars[nm].shin)
+                for nm in names}
 
     def _walk_target(self, nm, text, x, slots, i, history) -> float:
         t = (text or "").lower()

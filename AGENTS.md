@@ -192,3 +192,32 @@ The video lands in `data/production/<episode>/output/`.
 - Do not change `config/production_config.json` to run a story; inputs and
   flags are enough.
 - Tests: `python -m pytest -q`.
+
+## Stickman comedy Shorts
+
+`python make_short.py` makes a vertical 1080x1920 stickman Short end to end:
+Groq writes a skit (a built-in skit is used without `GROQ_API_KEY`), the
+skit is acted by stick figures, and the MP4 lands in
+`data/shorts/<key>/<key>.mp4`. About real time on any CPU.
+
+    python make_short.py --idea "when the wifi goes down" --count 3
+    python make_short.py --skit-file my_skit.json
+
+A skit is JSON (see `SCHEMA_HINT` in `shorts/skit.py` for every allowed value):
+
+```json
+{"title": "Before Coffee vs After Coffee", "location": "coffee shop",
+ "characters": [{"name": "Sam", "look": ""}, {"name": "Barista", "look": "apron"}],
+ "beats": [
+   {"seconds": 3, "caption": "POV: Monday, before coffee", "camera": "wide",
+    "effect": "none", "sfx": "footsteps",
+    "actions": [{"who": "Sam", "do": "walk", "emotion": "tired", "to": "center"}]},
+   {"seconds": 1.5, "caption": "", "camera": "close", "focus": "Sam", "sfx": "slurp",
+    "actions": [{"who": "Sam", "do": "drink", "emotion": "tired", "prop": "mug"}]},
+   {"seconds": 1, "caption": "After coffee:", "camera": "punch", "focus": "Sam",
+    "effect": "speed_lines", "sfx": "boing",
+    "actions": [{"who": "Sam", "do": "shock", "emotion": "hyper"}]}]}
+```
+
+The GitHub Actions workflow **Stickman Shorts** (`.github/workflows/shorts.yml`)
+makes three Shorts a day and uploads them as the `stickman-shorts` artifact.

@@ -49,8 +49,109 @@ EMOTION_ACTION = {"happy": "idle", "excited": "bounce", "joyful": "laugh", "sad"
 FACE_EMOTION = {"excited": "happy", "joyful": "joyful", "shocked": "surprised", "calm": "neutral",
                 "warm": "warm", "happy": "happy", "sad": "sad", "angry": "angry",
                 "scared": "scared", "surprised": "surprised", "determined": "determined",
-                "curious": "curious"}
+                "curious": "curious", "tired": "tired", "hyper": "hyper", "bored": "tired",
+                "sleepy": "tired", "confused": "curious", "nervous": "scared"}
 MOVING = {"walk", "run"}
+
+
+def set_arm(p: Pose, side: str, a: float, b: float, fd: int):
+    """Point an arm toward the facing side: upper arm `a` degrees from hanging
+    down, forearm a further `b` degrees (both measured toward the front)."""
+    s = -1 if side == "l" else 1
+    setattr(p, f"{side}_arm", s * fd * a)
+    setattr(p, f"{side}_fore", -s * fd * b)
+
+
+def _drink(p, u, dur, fd, side, other):
+    up = ease(u / 0.45)
+    set_arm(p, side, 20 + 32 * up, 10 + 118 * up, fd)
+    p.head = -fd * 22 * ease((u - 0.3) / 0.5)
+    p.blink = 1.0 if u > 0.5 else 0.0
+    p.lean = -fd * 4 * up
+
+
+def _eat(p, u, dur, fd, side, other):
+    set_arm(p, side, 45, 115 + 8 * math.sin(u * 14), fd)
+    p.mouth = 0.4 * abs(math.sin(u * 9))
+
+
+def _take(p, u, dur, fd, side, other):
+    reach = ease(u / 0.5) * (1 - 0.6 * ease((u - 0.7) / 0.4))
+    set_arm(p, side, 10 + 70 * reach, 8 + 50 * (1 - reach), fd)
+    p.lean = fd * 6 * reach
+
+
+def _sweep(p, u, dur, fd, side, other):
+    k = math.sin(u * 2 * math.pi * 1.6)
+    set_arm(p, side, 35 + 22 * k, 30, fd)
+    set_arm(p, other, 25 + 22 * k, 45, fd)
+    p.lean = fd * (8 + 4 * k)
+    p.head = fd * 10
+
+
+def _type(p, u, dur, fd, side, other):
+    for sd, ph in ((side, 0), (other, 1.7)):
+        set_arm(p, sd, 38 + 3 * math.sin(u * 23 + ph), 52, fd)
+    p.head = fd * 8
+    p.eye_y = 0.6
+
+
+def _phone(p, u, dur, fd, side, other):
+    set_arm(p, side, 28, 105, fd)
+    p.head = fd * 16
+    p.eye_y, p.eye_x = 0.9, 0.4 * fd
+
+
+def _sleep(p, u, dur, fd, side, other):
+    p.head = fd * 24 + 3 * math.sin(u * 1.5)
+    p.lean = fd * 6
+    p.blink = 1.0
+    p.breath = 0.5 + 0.5 * math.sin(u * 2)
+    p.l_arm = p.r_arm = -2
+
+
+def _facepalm(p, u, dur, fd, side, other):
+    up = ease(u / 0.35)
+    set_arm(p, side, 20 + 30 * up, 10 + 135 * up, fd)
+    p.head = fd * 18 * up
+    p.emotion = "sad"
+    p.blink = 1.0 if up > 0.8 else 0.0
+
+
+def _shock(p, u, dur, fd, side, other):
+    k = ease(u / 0.15)
+    shake = math.sin(u * 80) * 8 * max(0.0, 1 - u / 0.8)
+    p.l_arm = p.r_arm = 30 + 45 * k
+    p.l_fore = p.r_fore = -20 * k
+    p.lift = 50 * math.sin(min(1.0, u / 0.4) * math.pi)
+    p.squash = 1 + 0.06 * k
+    p.lean, p.head = shake, -shake
+    p.emotion = "hyper" if p.emotion in ("happy", "excited", "hyper") else "surprised"
+    p.mouth = max(p.mouth, 0.6)
+
+
+def _talk(p, u, dur, fd, side, other):
+    k = int(u / 1.2) % 3
+    w = ease((u % 1.2) / 0.3) * (1 - ease(((u % 1.2) - 0.9) / 0.3))
+    if k == 0:
+        set_arm(p, side, 20 + 25 * w, 30 + 50 * w, fd)
+    elif k == 1:
+        set_arm(p, side, 15 + 20 * w, 40 * w, fd)
+        set_arm(p, other, 15 + 20 * w, 40 * w, fd)
+    p.head = 4 * math.sin(u * 5)
+
+
+def _celebrate(p, u, dur, fd, side, other):
+    k = abs(math.sin(u * 2 * math.pi * 1.3))
+    p.l_arm = p.r_arm = 150 + 15 * k
+    p.l_fore = p.r_fore = 10
+    p.lift = 40 * k
+    p.emotion = "joyful"
+
+
+SKIT_ACTIONS = {"drink": _drink, "eat": _eat, "take": _take, "sweep": _sweep, "type": _type,
+                "phone": _phone, "sleep": _sleep, "facepalm": _facepalm, "shock": _shock,
+                "talk": _talk, "celebrate": _celebrate}
 
 
 def parse_action(text: str) -> str | None:
@@ -59,6 +160,19 @@ def parse_action(text: str) -> str | None:
         if re.search(pattern, text):
             return action
     return None
+
+
+def travel(t: float, T: float, ramp: float = 0.3) -> float:
+    """Share of the way covered after t of T seconds: speed up, cruise, slow down."""
+    r = min(ramp, T / 3)
+    t = max(0.0, min(T, t))
+    v = 1.0 / (T - r)                  # cruise speed (ramps cover r/2 each... in time r)
+    if t < r:
+        return 0.5 * v / r * t * t
+    if t > T - r:
+        k = T - t
+        return 1.0 - 0.5 * v / r * k * k
+    return 0.5 * v * r + v * (t - r)
 
 
 def ease(x: float) -> float:
@@ -88,6 +202,8 @@ class Performer:
     envelope: list = field(default_factory=list)   # mouth openness per frame (0..1)
     fps: int = 24
     blend: float = 0.32
+    scale: float = 1.0       # stage pixels per character unit
+    leg: float = 400.0       # character's leg length (units)
 
     def __post_init__(self):
         rnd = random.Random(self.seed)
@@ -110,9 +226,7 @@ class Performer:
     def x_at(self, t: float) -> float:
         b = self.beats[self.beat_at(t)]
         if b.action in MOVING and b.end > b.start:
-            # accelerate in, cruise, slow down at the end of the walk
-            u = (t - b.start) / (b.end - b.start)
-            return b.x_from + (b.x_to - b.x_from) * ease(u * 1.15)
+            return b.x_from + (b.x_to - b.x_from) * travel(t - b.start, b.end - b.start)
         return b.x_to
 
     def mouth(self, t: float, beat: Beat) -> tuple[float, str]:
@@ -143,7 +257,8 @@ class Performer:
         dur = max(0.1, beat.end - beat.start)
         face = FACE_EMOTION.get(beat.emotion, "neutral")
         facing = beat.facing
-        side = "r" if facing >= 0 else "l"        # the arm on the facing side leads
+        fd = 1 if facing >= 0 else -1
+        side = "l" if facing > 0.05 else "r"      # the near arm (drawn in front) acts
         other = "l" if side == "r" else "r"
         breath = 0.5 + 0.5 * math.sin(t * 2 * math.pi / 3.6 + self.seed % 7)
         p = Pose(turn=facing, emotion=face, breath=breath,
@@ -151,39 +266,38 @@ class Performer:
         arms = lambda **kw: p.__dict__.update(kw)  # noqa: E731
 
         if action in MOVING:
-            run = action == "run"
-            period = 0.62 if run else 1.0
-            ph = (u / period) * 2 * math.pi
-            swing = 34 if run else 24
+            from animation.rig2d.gait import gait, style_for
+            st = style_for(action, beat.emotion)
             direction = 1 if beat.x_to >= beat.x_from else -1
-            p.turn = 0.75 * direction
-            s = math.sin(ph)
-            # legs swing forward/back in the walking direction, the back leg bends
-            lw, rw = swing * s, -swing * s
-            p.l_leg = -direction * lw
-            p.r_leg = direction * rw
-            p.l_shin = max(0.0, -s) * (60 if run else 38) + 4
-            p.r_shin = max(0.0, s) * (60 if run else 38) + 4
-            p.lift = abs(math.cos(ph)) * (26 if run else 8)
-            arm_sw = 40 if run else 22
-            p.l_arm = 6 + direction * (arm_sw * s) * 0.6
-            p.r_arm = 6 + direction * (arm_sw * s) * 0.6
-            p.l_fore = 80 if run else 16
-            p.r_fore = 80 if run else 16
-            p.lean = direction * (11 if run else 3)
-            p.sway = -direction * (0.6 if run else 0.3) + 0.15 * s
-            if run:
+            d = abs(self.x_at(t) - beat.x_from) / self.scale       # units travelled
+            g = gait(d, st, self.leg)
+            p.turn = 0.8 * direction
+            p.r_foot, p.l_foot = g["r_foot"], g["l_foot"]
+            p.hip_drop = g["hip_drop"]
+            p.lean = direction * st.lean
+            sw = g["swing"]
+            # arms swing against the legs: the arm opposite the forward foot leads
+            # (arm angles are mirrored per side, so equal values swing opposite ways)
+            p.r_arm = 4 + direction * st.arm_swing * sw
+            p.l_arm = 4 + direction * st.arm_swing * sw
+            # elbows bend forward, more on the arm swinging forward
+            p.r_fore = -direction * (st.elbow + 14 * max(0.0, sw))
+            p.l_fore = direction * (st.elbow + 14 * max(0.0, -sw))
+            p.head = -direction * st.lean * 0.4 + 2 * math.sin(4 * math.pi * g["phase"])
+            p.sway = -direction * (0.5 if action == "run" else 0.25) + 0.12 * sw
+            if action == "run":
                 p.l_hand = p.r_hand = "fist"
             return p
         if action == "wave":
-            arms(**{f"{side}_arm": 150, f"{side}_fore": 25 + 28 * math.sin(u * 2 * math.pi * 2.2),
-                    f"{side}_hand": "open"})
+            set_arm(p, side, 150, -25 - 28 * math.sin(u * 2 * math.pi * 2.2), fd)
+            setattr(p, f"{side}_hand", "open")
             p.emotion = face if face != "neutral" else "happy"
             p.head = 6 * (1 if side == "r" else -1)
         elif action == "point":
             reach = ease(u / 0.35)
-            arms(**{f"{side}_arm": 8 + 82 * reach, f"{side}_fore": 4, f"{side}_hand": "point"})
-            p.lean = (4 if side == "r" else -4) * reach
+            set_arm(p, side, 8 + 82 * reach, 4, fd)
+            setattr(p, f"{side}_hand", "point")
+            p.lean = fd * 4 * reach
         elif action == "jump":
             k = u % 1.4
             if k < 0.25:                            # anticipation
@@ -217,10 +331,11 @@ class Performer:
         elif action == "shake_head":
             p.look = 0.35 * math.sin(u * 2 * math.pi * 1.8)
         elif action == "think":
-            arms(**{f"{side}_arm": 22, f"{side}_fore": 150, f"{side}_hand": "fist",
-                    f"{other}_arm": 18, f"{other}_fore": 95})
-            p.head = -8 if side == "r" else 8
-            p.eye_y, p.eye_x = -0.8, 0.6 if side == "r" else -0.6
+            set_arm(p, side, 30, 135, fd)
+            setattr(p, f"{side}_hand", "fist")
+            set_arm(p, other, 25, 85, fd)
+            p.head = -fd * 8
+            p.eye_y, p.eye_x = -0.8, 0.6 * fd
             p.emotion = "curious"
         elif action == "laugh":
             p.lift = 10 * abs(math.sin(u * 2 * math.pi * 2.4))
@@ -243,8 +358,9 @@ class Performer:
             k = int(u / 0.45) % 2
             punch = ease((u % 0.45) / 0.15) * (1 - ease(((u % 0.45) - 0.25) / 0.2))
             a, b = (side, other) if k == 0 else (other, side)
-            arms(**{f"{a}_arm": 30 + 60 * punch, f"{a}_fore": 120 * (1 - punch), f"{a}_hand": "fist",
-                    f"{b}_arm": 28, f"{b}_fore": 125, f"{b}_hand": "fist"})
+            set_arm(p, a, 30 + 60 * punch, 120 * (1 - punch), fd)
+            set_arm(p, b, 28, 125, fd)
+            p.l_hand = p.r_hand = "fist"
             p.lean = (8 if facing >= 0 else -8)
             p.l_leg, p.r_leg = 14, 14
             p.emotion = face if face != "neutral" else "angry"
@@ -309,6 +425,8 @@ class Performer:
             p.l_leg = p.r_leg = 20
             p.l_shin = p.r_shin = 70
             p.squash = 0.95
+        elif action in SKIT_ACTIONS:
+            SKIT_ACTIONS[action](p, u, dur, 1 if facing >= 0 else -1, side, other)
         elif action == "look":
             p.look = 0.25 * (1 if facing >= 0 else -1)
         if beat.speaking and action in ("idle", "look", "nod", "clutch", "work", "sigh",
@@ -324,18 +442,16 @@ class Performer:
         slot = int(u / 1.5)
         k = self.gestures[(slot + int(beat.start * 10)) % len(self.gestures)]
         w = ease(((u % 1.5) / 0.35)) * (1 - ease(((u % 1.5) - 1.1) / 0.4))
+        fd = 1 if p.turn >= 0 else -1
         if k < 0.3:      # open palm toward the listener
-            setattr(p, f"{side}_arm", 8 + 30 * w)
-            setattr(p, f"{side}_fore", 6 + 75 * w)
+            set_arm(p, side, 8 + 30 * w, 6 + 75 * w, fd)
         elif k < 0.5:    # both hands open
             p.l_arm = p.r_arm = 8 + 24 * w
             p.l_fore = p.r_fore = 6 + 60 * w
         elif k < 0.65:   # hand to chest
-            setattr(p, f"{other}_arm", 8 + 18 * w)
-            setattr(p, f"{other}_fore", 6 + 125 * w)
+            set_arm(p, side, 8 + 18 * w, 6 + 125 * w, fd)
         elif k < 0.8:    # emphatic fist
-            setattr(p, f"{side}_arm", 8 + 26 * w)
-            setattr(p, f"{side}_fore", 6 + 100 * w)
+            set_arm(p, side, 8 + 26 * w, 6 + 100 * w, fd)
             setattr(p, f"{side}_hand", "fist" if w > 0.5 else "open")
         p.head += 4 * math.sin(u * 5.3) + 2 * w
 

@@ -29,11 +29,14 @@ def white():
 
 
 class StickFigure(Character):
-    def __init__(self, design, props: dict | None = None):
+    def __init__(self, design, props: dict | None = None, look: str = ""):
         super().__init__(design, thigh=185, shin=175, torso=250, neck=10, head_r=150,
                          upper_arm=150, forearm=140, shoulder_w=4, hip_w=3)
         self.props = props or {}        # {"r": "mug"} -> held in the right hand
         self.hair_up = 0.0              # 0 normal .. 1 standing on end (shock)
+        look = (look or "").lower()
+        self.look = {k for k in ("glasses", "tie", "cap", "bow", "long hair", "beard", "apron")
+                     if k in look}
 
     @property
     def standing_height(self) -> float:
@@ -49,10 +52,31 @@ class StickFigure(Character):
             self._leg(canvas, j, s)
         body = poly_path([j["pelvis"], j["neck_base"]], close=False)
         canvas.drawPath(body, ink(LINE * 1.05))
+        self._body_extras(canvas, j)
         self._head(canvas, j, p)
         for s in order:
             if s != far:
                 self._arm(canvas, j, s, p)
+
+    def _body_extras(self, canvas, j):
+        if not self.look & {"tie", "apron"}:
+            return
+        canvas.save()
+        canvas.translate(*j["neck_base"])
+        canvas.rotate(-j["lean"])
+        if "apron" in self.look:
+            r = skia.Rect(-58, 70, 58, 300)
+            canvas.drawRoundRect(r, 18, 18, fill((70, 70, 78)))
+            canvas.drawLine(-40, 70, 0, 10, ink(6))
+            canvas.drawLine(40, 70, 0, 10, ink(6))
+        if "tie" in self.look:
+            tie = skia.Path()
+            for i, pt in enumerate(((-10, 14), (10, 14), (16, 120), (0, 150), (-16, 120))):
+                (tie.moveTo if i == 0 else tie.lineTo)(*pt)
+            tie.close()
+            canvas.drawPath(tie, fill((200, 50, 50)))
+            canvas.drawPath(tie, ink(5))
+        canvas.restore()
 
     def _leg(self, canvas, j, s):
         hip, knee, ankle = j["pelvis"], j[f"{s}_knee"], j[f"{s}_ankle"]
@@ -109,6 +133,32 @@ class StickFigure(Character):
             canvas.rotate(angle)
             canvas.drawRoundRect(skia.Rect(-22, -10, 22, 70), 8, 8, fill((40, 40, 50)))
             canvas.drawRoundRect(skia.Rect(-17, -4, 17, 62), 5, 5, fill((120, 190, 240)))
+        elif kind == "laptop":
+            canvas.drawRoundRect(skia.Rect(-70, -60, 70, 30), 8, 8, fill((70, 75, 85)))
+            canvas.drawRect(skia.Rect(-60, -52, 60, 22), fill((130, 190, 230)))
+            canvas.drawRect(skia.Rect(-80, 30, 80, 42), fill((90, 95, 105)))
+        elif kind == "pizza":
+            tri = skia.Path()
+            tri.moveTo(-50, -40)
+            tri.lineTo(50, -40)
+            tri.lineTo(0, 60)
+            tri.close()
+            canvas.drawPath(tri, fill((245, 200, 90)))
+            canvas.drawRect(skia.Rect(-52, -52, 52, -36), fill((200, 130, 60)))
+            for x, y in ((-15, -15), (12, 0), (0, 25)):
+                canvas.drawCircle(x, y, 9, fill((200, 60, 50)))
+            canvas.drawPath(tri, ink(5))
+        elif kind == "apple":
+            canvas.drawCircle(0, -30, 34, fill((220, 50, 50)))
+            canvas.drawLine(0, -64, 6, -80, ink(6))
+        elif kind == "money":
+            canvas.drawRect(skia.Rect(-60, -40, 60, 20), fill((120, 190, 110)))
+            canvas.drawRect(skia.Rect(-60, -40, 60, 20), ink(5))
+            canvas.drawCircle(0, -10, 16, ink(4))
+        elif kind == "gift":
+            canvas.drawRect(skia.Rect(-50, -80, 50, 10), fill((220, 70, 90)))
+            canvas.drawRect(skia.Rect(-8, -80, 8, 10), fill((250, 220, 90)))
+            canvas.drawRect(skia.Rect(-50, -80, 50, 10), ink(5))
         elif kind == "book":
             canvas.drawRect(skia.Rect(-55, -60, 55, 10), fill((70, 110, 190)))
             canvas.drawRect(skia.Rect(-55, -60, 55, 10), ink(7))
@@ -134,9 +184,45 @@ class StickFigure(Character):
             path.moveTo(*base)
             path.quadTo(*ctrl, *tip)
             canvas.drawPath(path, ink(6))
+        if "long hair" in self.look:
+            hair = skia.Path()
+            hair.moveTo(-R * 1.02, -R * 0.2)
+            hair.cubicTo(-R * 1.25, R * 0.6, -R * 1.1, R * 1.3, -R * 0.75, R * 1.35)
+            hair.lineTo(R * 0.75, R * 1.35)
+            hair.cubicTo(R * 1.1, R * 1.3, R * 1.25, R * 0.6, R * 1.02, -R * 0.2)
+            hair.close()
+            canvas.drawPath(hair, fill(INK))
         canvas.drawCircle(0, 0, R, white())
         canvas.drawCircle(0, 0, R, ink(9))
+        if "long hair" in self.look:
+            fringe = skia.Path()
+            fringe.addArc(skia.Rect(-R, -R, R, R), 195, 150)
+            fringe.close()
+            canvas.drawPath(fringe, fill(INK))
         self._face(canvas, p, t, R)
+        if "beard" in self.look:
+            b = skia.Path()
+            b.addArc(skia.Rect(-R * 0.75 + t * R * 0.3, -R * 0.3, R * 0.75 + t * R * 0.3, R * 1.0),
+                     20, 140)
+            canvas.drawPath(b, ink(22))
+        if "cap" in self.look:
+            cap = skia.Path()
+            cap.addArc(skia.Rect(-R * 1.02, -R * 1.05, R * 1.02, R * 0.4), 180, 180)
+            cap.close()
+            canvas.drawPath(cap, fill((60, 110, 200)))
+            canvas.drawPath(cap, ink(8))
+            brim = 1 if t >= 0 else -1
+            canvas.drawRoundRect(skia.Rect(min(0, brim * R * 1.5), -R * 0.42, max(0, brim * R * 1.5),
+                                           -R * 0.3), 10, 10, fill((50, 95, 180)))
+        if "bow" in self.look:
+            for sd in (-1, 1):
+                wing = skia.Path()
+                wing.moveTo(R * 0.45, -R * 0.9)
+                wing.lineTo(R * 0.45 + sd * 60, -R * 0.9 - 40)
+                wing.lineTo(R * 0.45 + sd * 60, -R * 0.9 + 40)
+                wing.close()
+                canvas.drawPath(wing, fill((230, 70, 110)))
+                canvas.drawPath(wing, ink(6))
         canvas.restore()
 
     def _face(self, canvas, p, t, R):
@@ -150,32 +236,44 @@ class StickFigure(Character):
             ex = cx + s * gap
             sc = 1 - 0.25 * max(0.0, s * t)          # far eye a bit narrower
             rect = skia.Rect(ex - er * sc, ey - er * 1.1, ex + er * sc, ey + er * 1.1)
-            if emo == "tired":         # dark bags under the eyes
-                bag = skia.Rect(ex - er * sc * 1.08, ey - er * 0.2, ex + er * sc * 1.08,
-                                ey + er * 1.55)
-                canvas.drawOval(bag, fill(BAG, 200))
-            canvas.drawOval(rect, white())
-            # pupil
-            pr = er * (0.18 if hyper else 0.32)
-            px = ex + (p.eye_x * 0.45 + t * 0.25) * er * sc
-            py = ey + (0.25 if emo in ("sad", "tired") else 0) * er
-            canvas.drawCircle(px, py, pr, fill(INK))
-            canvas.drawCircle(px - pr * 0.35, py - pr * 0.35, pr * 0.3, white())
-            # eyelids
+            if emo == "tired" and p.blink < 0.92:   # dark bags under open eyes
+                bag = skia.Rect(ex - er * sc * 0.95, ey - er * 0.9, ex + er * sc * 0.95,
+                                ey + er * 1.35)
+                canvas.drawArc(bag, 20, 140, False,
+                               skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style,
+                                          StrokeWidth=er * 0.32, Color=skia.Color(*BAG, 210),
+                                          StrokeCap=skia.Paint.kRound_Cap))
             lid = p.blink
             if emo == "tired":
                 lid = max(lid, 0.55)
             elif emo in ("angry", "determined"):
                 lid = max(lid, 0.3)
-            if lid > 0.02:
-                canvas.save()
-                canvas.clipRect(skia.Rect(rect.left() - 4, rect.top() - 4, rect.right() + 4,
-                                          rect.top() + rect.height() * lid))
-                canvas.drawOval(rect, fill((236, 234, 238)))
-                canvas.restore()
-                yl = rect.top() + rect.height() * lid
-                canvas.drawLine(rect.left() + 3, yl, rect.right() - 3, yl, ink(7))
-            canvas.drawOval(rect, ink(7))
+            if lid >= 0.92:            # closed: just a curved lid line
+                arc = skia.Path()
+                arc.moveTo(rect.left() + 4, ey + er * 0.1)
+                arc.quadTo(ex, ey + er * (0.55 if emo not in ("joyful",) else -0.5),
+                           rect.right() - 4, ey + er * 0.1)
+                canvas.drawPath(arc, ink(8))
+            else:
+                canvas.drawOval(rect, white())
+                pr = er * (0.18 if hyper else 0.32)
+                px = ex + (p.eye_x * 0.45 + t * 0.25) * er * sc
+                py = ey + (0.25 if emo in ("sad", "tired") else 0) * er
+                canvas.drawCircle(px, py, pr, fill(INK))
+                canvas.drawCircle(px - pr * 0.35, py - pr * 0.35, pr * 0.3, white())
+                if lid > 0.02:
+                    canvas.save()
+                    canvas.clipRect(skia.Rect(rect.left() - 4, rect.top() - 4, rect.right() + 4,
+                                              rect.top() + rect.height() * lid))
+                    canvas.drawOval(rect, fill((236, 234, 238)))
+                    canvas.restore()
+                    yl = rect.top() + rect.height() * lid
+                    canvas.drawLine(rect.left() + 3, yl, rect.right() - 3, yl, ink(7))
+                canvas.drawOval(rect, ink(7))
+            if "glasses" in self.look:
+                canvas.drawCircle(ex, ey, er * 1.35 * sc, ink(7))
+                if s == -1:
+                    canvas.drawLine(ex + er * 1.35 * sc, ey, ex + 2 * gap - er * 1.35 * sc, ey, ink(7))
             # brows
             by = rect.top() - R * 0.08
             tilt = {"angry": 14, "determined": 10, "sad": -14, "tired": -8, "scared": -12,

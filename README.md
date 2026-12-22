@@ -11,6 +11,18 @@ and sound effects, and assembles a playable MP4 episode. Progress is
 checkpointed after every task, so an interrupted GitHub Actions job
 resumes exactly where it stopped.
 
+## Stickman comedy Shorts (new)
+
+```bash
+python make_short.py --idea "before coffee vs after coffee"
+```
+
+Groq writes a short visual skit; stick figures act it out (walks and runs
+with planted feet, big expressive faces, props, camera punch-ins, captions,
+speech bubbles, sound effects and music) as a vertical 1080x1920 Short. A
+20-second Short renders in about 20-40 seconds on a CPU. The **Stickman
+Shorts** workflow makes three a day. See AGENTS.md for the skit format.
+
 ## Honest capability statement
 
 - **CPU-first.** GitHub `ubuntu-latest` runners have **no GPU**. The

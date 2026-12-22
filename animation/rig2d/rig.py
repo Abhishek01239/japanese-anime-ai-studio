@@ -135,6 +135,11 @@ class Pose:
     sway: float = 0.0        # hair / tail / skirt swing (-1..1)
     blush: float = 0.0
     sweat: float = 0.0
+    # planted-feet mode (walk/run): ankle targets (forward x, height) relative to
+    # the hips' ground point, in units; None = legs posed by angles
+    l_foot: tuple | None = None
+    r_foot: tuple | None = None
+    hip_drop: float = 0.0    # hips lowered from a straight standing leg
 
     def copy(self, **kw):
         d = dict(self.__dict__)
@@ -148,6 +153,8 @@ def lerp_pose(a: Pose, b: Pose, t: float) -> Pose:
         vb = getattr(b, k)
         if isinstance(va, (int, float)) and not isinstance(va, bool):
             out[k] = va + (vb - va) * t
+        elif isinstance(va, tuple) and isinstance(vb, tuple):
+            out[k] = tuple(x + (y - x) * t for x, y in zip(va, vb))
         else:
             out[k] = vb if t >= 0.5 else va
     return Pose(**out)
@@ -207,6 +214,8 @@ class Character:
         lowest = max(legs["l"][2][1], legs["r"][2][1])
         drop = (self.thigh + self.shin) - lowest
         pelvis = (0.0, drop - p.lift)
+        if p.l_foot is not None and p.r_foot is not None:
+            legs, pelvis = self._ik_legs(p, hip_w, shift)
         for side in ("l", "r"):
             hip, knee, ankle, shin_a = legs[side]
             j[f"{side}_hip"] = add(hip, pelvis)
@@ -233,6 +242,31 @@ class Character:
         j["far"] = far if tz > 0.15 else 0
         self.joints = j
         return j
+
+    def _ik_legs(self, p: Pose, hip_w: float, shift: float):
+        """Legs reaching planted ankle targets; knees bend toward the facing side."""
+        a, b = self.thigh, self.shin
+        ground = a + b
+        fwd = 1 if p.turn >= 0 else -1
+        pelvis = (0.0, p.hip_drop - p.lift)
+        legs = {}
+        for side, s in (("l", -1), ("r", 1)):
+            fx, fh = getattr(p, f"{side}_foot")[:2]
+            hip = (s * hip_w + shift * 0.4, 0.0)
+            hip_w_abs = (hip[0], hip[1] + pelvis[1])
+            target = (fwd * fx, ground - fh)
+            dx, dy = target[0] - hip_w_abs[0], target[1] - hip_w_abs[1]
+            dist = max(1.0, min(a + b - 0.5, math.hypot(dx, dy)))
+            base = math.degrees(math.atan2(dx, dy))
+            cos_al = (a * a + dist * dist - b * b) / (2 * a * dist)
+            alpha = math.degrees(math.acos(max(-1.0, min(1.0, cos_al))))
+            thigh_a = base + fwd * alpha
+            knee = add(hip, vec(thigh_a, a))
+            knee_abs = add(knee, pelvis)
+            shin_a = math.degrees(math.atan2(target[0] - knee_abs[0], target[1] - knee_abs[1]))
+            ankle = add(knee, vec(shin_a, b))
+            legs[side] = (hip, knee, ankle, shin_a)
+        return legs, pelvis
 
     # -- drawing --------------------------------------------------------------
     def draw(self, canvas, p: Pose):
