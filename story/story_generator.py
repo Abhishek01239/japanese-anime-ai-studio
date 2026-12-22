@@ -78,6 +78,20 @@ class GroqStoryGenerator:
                   f"Exactly {num_scenes} scenes, total about {duration_seconds} seconds. "
                   "Engaging opening, character development, an emotional beat, a twist, "
                   f"and a satisfying episode ending.\n{STORY_SCHEMA_HINT}{series}{reuse}")
+        return self._complete(prompt, source="groq")
+
+    def adapt(self, story_text: str, genre: str, num_scenes: int,
+              duration_seconds: int) -> dict:
+        """Turn a person's own story (any length, any language) into story JSON."""
+        prompt = ("Adapt the story below into a Japanese anime episode. Keep its "
+                  "characters, events, setting and ending; invent only what is missing "
+                  "(appearance, camera, dialogue lines). Write the dialogue in English. "
+                  f"Use {num_scenes} scenes or as many as the story needs (at most 12), "
+                  f"about {duration_seconds} seconds in total. If no genre is clear, "
+                  f"use {genre}.\n{STORY_SCHEMA_HINT}\n\nSTORY:\n{story_text[:12000]}")
+        return self._complete(prompt, source="adapted")
+
+    def _complete(self, prompt: str, source: str) -> dict:
         last_err = None
         for attempt in range(self.max_retries):
             try:
@@ -108,7 +122,7 @@ class GroqStoryGenerator:
                 ok, errors = validate_story(data)
                 if not ok:
                     raise StoryGenerationError(f"Groq story failed validation: {errors}")
-                data["source"] = "groq"
+                data["source"] = source
                 return data
             except Exception as e:  # retry with exponential backoff
                 last_err = e
@@ -211,7 +225,49 @@ class DemoStoryGenerator:
         return story
 
 
+def parse_story_input(text: str):
+    """Story JSON (dict) when the text is JSON, else None (plain story text).
+
+    A ```json fenced block, as chat assistants often write it, is accepted."""
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1] if "\n" in t else ""
+        t = t.rsplit("```", 1)[0].strip()
+    if not t.startswith("{"):
+        return None
+    try:
+        data = json.loads(t)
+    except json.JSONDecodeError as e:
+        raise StoryGenerationError(f"story looks like JSON but does not parse: {e}")
+    return data
+
+
+def provided_story(settings) -> dict:
+    """The story given with --story / --story-file / ANIME_STORY(_FILE)."""
+    data = parse_story_input(settings.story_input)
+    if data is not None:
+        ok, errors = validate_story(data)
+        if not ok:
+            raise StoryGenerationError(
+                "the story JSON does not match the schema in AGENTS.md: "
+                + "; ".join(errors[:20]))
+        data.setdefault("source", "provided")
+        if data["source"] not in ("provided", "adapted"):
+            data["source"] = "provided"
+        return data
+    if not settings.groq_api_key:
+        raise StoryGenerationError(
+            "a plain-text story needs GROQ_API_KEY to be turned into scenes; without "
+            "it, write the story as JSON (schema in AGENTS.md) and pass that instead")
+    return GroqStoryGenerator(settings.groq_api_key, settings.groq_model,
+                              max_retries=settings.max_retries).adapt(
+        settings.story_input, settings.genre, settings.num_scenes,
+        settings.episode_duration_seconds)
+
+
 def generate_story(settings, existing_characters=None, series_context: str = "") -> dict:
+    if getattr(settings, "story_input", "").strip():
+        return provided_story(settings)
     if settings.demo_mode or not settings.groq_api_key:
         return DemoStoryGenerator().generate(settings.genre, settings.num_scenes,
                                              settings.episode_duration_seconds,

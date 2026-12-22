@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from config.settings import load_settings
+from config.settings import load_settings, read_story_file
 from engine.orchestrator import Orchestrator
 
 
@@ -28,6 +28,10 @@ def main(argv=None) -> int:
     p.add_argument("--backend", default=None, choices=["cpu", "kaggle", "blender", "opentoonz"])
     p.add_argument("--max-runtime-seconds", type=int, default=None)
     p.add_argument("--publish", action="store_true")
+    p.add_argument("--story", default=None,
+                   help="your own story: story JSON, or plain text (needs GROQ_API_KEY)")
+    p.add_argument("--story-file", default=None,
+                   help="file holding story JSON (see AGENTS.md) or plain story text")
     args = p.parse_args(argv)
 
     overrides = {"demo_mode": True if args.demo else None,
@@ -37,7 +41,9 @@ def main(argv=None) -> int:
                  "width": args.width, "height": args.height, "fps": args.fps,
                  "animation_backend": args.backend,
                  "runtime_limit_seconds": args.max_runtime_seconds,
-                 "auto_publish": True if args.publish else None}
+                 "auto_publish": True if args.publish else None,
+                 "story_input": (read_story_file(args.story_file) if args.story_file
+                                 else args.story)}
     settings = load_settings(args.config, overrides)
     episode_key = args.episode_key
     if args.resume and not episode_key:
@@ -48,10 +54,17 @@ def main(argv=None) -> int:
         if not episode_key:
             print("nothing resumable found")
             return 0
-    episode_key = episode_key or (
-        "demo-episode" if settings.demo_mode
-        # minute precision: continuous runs can start several episodes a day
-        else f"episode-{datetime.now(timezone.utc):%Y%m%d-%H%M}-{settings.genre}")
+    now = datetime.now(timezone.utc)
+    if not episode_key:
+        if settings.story_input:
+            # "story-" keys mark a story someone gave; continuous production
+            # does not follow such an episode with a new original one
+            episode_key = f"story-{now:%Y%m%d-%H%M}"
+        elif settings.demo_mode:
+            episode_key = "demo-episode"
+        else:
+            # minute precision: continuous runs can start several episodes a day
+            episode_key = f"episode-{now:%Y%m%d-%H%M}-{settings.genre}"
     result = Orchestrator(settings, episode_key).run()
     print(json.dumps(result, indent=2, default=str))
     return 0 if result["status"] in ("completed", "resumable") else 1

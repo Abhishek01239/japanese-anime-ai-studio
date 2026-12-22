@@ -1,0 +1,105 @@
+{
+  "title": "The Lantern Keeper's Last Night",
+  "synopsis": "On the night the old shrine lantern is to be retired, a shy apprentice and a runaway fox spirit must keep its flame alive until dawn to save the town's memories.",
+  "genre": "fantasy",
+  "characters": [
+    {
+      "name": "Hana",
+      "age": 15,
+      "gender_presentation": "female",
+      "personality": "shy, stubborn when it matters, kind to strangers",
+      "voice_characteristics": "soft, bright, speeds up when nervous",
+      "appearance": {
+        "height": "short",
+        "hair_style": "long hair in a low side ponytail with a red ribbon",
+        "hair_color": "dark brown",
+        "eye_color": "amber",
+        "skin_tone": "fair",
+        "facial_features": "round face, freckles",
+        "clothing": "white shrine haori over a red hakama",
+        "accessories": "small brass bell on a cord",
+        "special_features": "ink stains on her fingers"
+      }
+    },
+    {
+      "name": "Kuro",
+      "age": 300,
+      "gender_presentation": "male",
+      "personality": "playful, proud, secretly lonely",
+      "voice_characteristics": "teasing, low, laughs a lot",
+      "appearance": {
+        "height": "tall",
+        "hair_style": "messy shoulder-length hair with fox ears",
+        "hair_color": "silver",
+        "eye_color": "gold",
+        "skin_tone": "pale",
+        "facial_features": "sharp grin, red marks under the eyes",
+        "clothing": "black kimono with a crimson obi",
+        "accessories": "paper fox mask worn on the side of his head",
+        "special_features": "fluffy silver fox tail"
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "scene_number": 1,
+      "location": "hilltop shrine at dusk",
+      "description": "Hana sweeps the shrine steps beside a huge old stone lantern whose flame flickers weakly.",
+      "background": "small wooden shrine on a hill, red torii gate, town lights below, orange dusk sky",
+      "camera": "wide establishing shot, slow push in",
+      "duration_seconds": 10,
+      "movements": ["Hana sweeps", "lantern flame flickers"],
+      "sound_effects": ["broom on stone", "evening cicadas"],
+      "effects": ["warm glow"],
+      "dialogue": [
+        {"speaker": "Narrator", "text": "Tonight the old lantern burns for the last time.", "emotion": "calm"},
+        {"speaker": "Hana", "text": "Please hold on a little longer.", "emotion": "sad"}
+      ]
+    },
+    {
+      "scene_number": 2,
+      "location": "shrine courtyard at night",
+      "description": "A silver fox spirit leaps down from the torii gate and lands beside the lantern, grinning.",
+      "background": "shrine courtyard at night, stone path, paper charms, moonlight",
+      "camera": "medium shot, low angle",
+      "duration_seconds": 10,
+      "movements": ["Kuro jumps down", "Hana steps back"],
+      "sound_effects": ["whoosh", "bell jingle"],
+      "effects": ["blue fox fire sparks"],
+      "dialogue": [
+        {"speaker": "Kuro", "text": "Retiring my favourite lantern? Not on my watch.", "emotion": "happy"},
+        {"speaker": "Hana", "text": "A fox spirit? You are real?", "emotion": "surprised"}
+      ]
+    },
+    {
+      "scene_number": 3,
+      "location": "shrine courtyard at night",
+      "description": "Kuro explains that the flame holds the town's memories; if it dies before dawn, everyone forgets.",
+      "background": "shrine courtyard at night, stone lantern glowing, moonlight",
+      "camera": "close-up two shot",
+      "duration_seconds": 10,
+      "movements": ["Kuro points at the flame", "Hana clutches her bell"],
+      "sound_effects": ["wind"],
+      "effects": [],
+      "dialogue": [
+        {"speaker": "Kuro", "text": "That flame remembers every festival this town ever had.", "emotion": "determined"},
+        {"speaker": "Hana", "text": "Then we keep it burning until morning.", "emotion": "determined"}
+      ]
+    },
+    {
+      "scene_number": 4,
+      "location": "hilltop shrine at dawn",
+      "description": "Exhausted, Hana and Kuro sit by the lantern as the sun rises and the flame turns gold and strong.",
+      "background": "hilltop shrine at sunrise, pink and gold sky, town waking below",
+      "camera": "wide shot, slow pull back",
+      "duration_seconds": 10,
+      "movements": ["sun rises", "Kuro's tail curls around Hana"],
+      "sound_effects": ["morning birds"],
+      "effects": ["golden light rays"],
+      "dialogue": [
+        {"speaker": "Hana", "text": "We did it. Will you stay?", "emotion": "happy"},
+        {"speaker": "Kuro", "text": "Someone has to keep an eye on you, apprentice.", "emotion": "warm"}
+      ]
+    }
+  ]
+}

@@ -16,6 +16,14 @@ on:
         description: Run ComfyUI on CPU inside this job (very slow, resumable)
         type: boolean
         default: true
+      story:
+        description: "Your own story: plain text (needs GROQ_API_KEY) or story JSON (see AGENTS.md). Blank = write an original one"
+        type: string
+        default: ""
+      story_file:
+        description: "Or: path in this repo to a story file, e.g. stories/my_story.json"
+        type: string
+        default: ""
       episode_key:
         description: Episode key (blank = auto)
         type: string
@@ -104,6 +112,9 @@ jobs:
           COMFYUI_MODE: ${{ inputs.comfyui_cpu != 'false' && 'cpu_actions' || 'external' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ANIME_GENRE: ${{ inputs.genre }}
+          # passed through env, never pasted into the script: story text is untrusted input
+          ANIME_STORY: ${{ inputs.story }}
+          ANIME_STORY_FILE: ${{ inputs.story_file }}
         run: |
           ARGS=""
           if [ "${{ inputs.demo }}" = "true" ]; then ARGS="$ARGS --demo"; fi

@@ -154,6 +154,21 @@ Runs chain into each other with no gaps:
   (Settings → Secrets and variables → Actions → Variables). Delete it, or
   set it to `true`, to resume. The weekly schedule stays as a safety net.
 
+## Give this repo to an AI (any story, from scratch)
+
+Send any AI agent the link to this repo with a request such as *"make an anime
+episode of this story: ..."*. [AGENTS.md](AGENTS.md) tells it what to do: write
+the story as JSON in `stories/`, check it with `python scripts/validate_story.py`,
+and start the **Anime Production** workflow with `story_file` set to that path.
+
+You can also start the workflow by hand: Actions → Anime Production → Run
+workflow, and paste a story into the **story** box (plain text needs
+`GROQ_API_KEY`; story JSON needs no key). Locally:
+`python main.py --story-file stories/example_story.json`.
+
+A given story is a standalone episode; it leaves the ongoing original series
+alone and does not start another episode when it finishes.
+
 ## Quick start (demo, no keys)
 
 ```bash

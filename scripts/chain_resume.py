@@ -112,6 +112,9 @@ def maybe_next_episode(settings) -> int:
         # without a story key every episode would be the same demo story
         print("chain: no GROQ_API_KEY (or demo mode); not starting another episode")
         return 0
+    if key.startswith("story-"):
+        print(f"chain: {key} was a story someone gave; not starting another episode")
+        return 0
     token = os.environ.get("GITHUB_TOKEN", "")
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     if not token or not repo:

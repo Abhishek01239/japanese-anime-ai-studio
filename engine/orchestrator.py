@@ -97,20 +97,33 @@ class Orchestrator:
     # ---------- stages ----------
     def stage_story(self) -> dict:
         story_path = self.ep_dir / "story" / "story.json"
-        plan = self.series.plan_episode(self.episode_key, self.s.genre, self.s)
+        # resumed runs carry only the episode key, hence the "story-" check
+        standalone = bool(self.s.story_input.strip()) or self.episode_key.startswith("story-")
+        if standalone:
+            # a story someone gave stands alone: it never takes a slot of the
+            # ongoing original series
+            plan = {"series_id": f"standalone-{self.episode_key}", "episode_number": 1,
+                    "planned_episodes": 1, "is_finale": True}
+        else:
+            plan = self.series.plan_episode(self.episode_key, self.s.genre, self.s)
         self.result["series"] = {k: plan[k] for k in
                                  ("series_id", "episode_number", "planned_episodes", "is_finale")}
         self.log(f"series: episode {plan['episode_number']} of {plan['planned_episodes']}"
                  + (" (finale)" if plan["is_finale"] else ""))
 
         def make():
+            if standalone and not self.s.story_input.strip():
+                raise RuntimeError(f"{self.episode_key} is a given-story episode but its "
+                                   "story.json is gone and no story was passed again")
             existing = [{"name": c["name"], "appearance": c["appearance"]}
                         for c in self.cm.list_characters()]
-            story = generate_story(self.s, existing,
-                                   series_context=self.series.prompt_context(plan))
+            story = generate_story(
+                self.s, existing,
+                series_context="" if standalone else self.series.prompt_context(plan))
             story["series"] = {k: plan[k] for k in
                                ("series_id", "episode_number", "planned_episodes", "is_finale")}
-            self.series.record_story_plan(plan, story)
+            if not standalone:
+                self.series.record_story_plan(plan, story)
             story_path.write_text(json.dumps(story, indent=2, ensure_ascii=False),
                                   encoding="utf-8")
             return story

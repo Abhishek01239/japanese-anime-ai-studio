@@ -61,6 +61,10 @@ class Settings:
     # start the next episode as soon as one finishes (needs GROQ_API_KEY so each
     # episode gets a new story; stop it with the repo variable ANIME_CONTINUOUS=false)
     continuous_episodes: bool = True
+    # A story given by a person or an AI agent (--story / --story-file, or the
+    # ANIME_STORY / ANIME_STORY_FILE env): story JSON is used as is, plain
+    # text is adapted into story JSON by Groq. Empty = write an original story.
+    story_input: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
     comfyui_url: str = "http://127.0.0.1:8188"
     # external = call a GPU ComfyUI server; cpu_actions = ComfyUI runs with
@@ -131,6 +135,13 @@ class Settings:
         return asdict(self)
 
 
+def read_story_file(path: str | Path) -> str:
+    p = Path(path)
+    if not p.is_file():
+        raise ValueError(f"story file not found: {p}")
+    return p.read_text(encoding="utf-8")
+
+
 def load_settings(config_path: str | Path | None = None, overrides: dict | None = None) -> Settings:
     data: dict = {}
     path = Path(config_path) if config_path else DEFAULT_CONFIG_PATH
@@ -155,6 +166,10 @@ def load_settings(config_path: str | Path | None = None, overrides: dict | None 
         s.comfyui_timeout_seconds = int(os.environ["COMFYUI_TIMEOUT_SECONDS"])
     if os.environ.get("ANIMATION_BACKEND"):
         s.animation_backend = os.environ["ANIMATION_BACKEND"]
+    if os.environ.get("ANIME_STORY", "").strip():
+        s.story_input = os.environ["ANIME_STORY"]
+    if os.environ.get("ANIME_STORY_FILE", "").strip():
+        s.story_input = read_story_file(os.environ["ANIME_STORY_FILE"].strip())
     if os.environ.get("ANIME_DEMO") == "1":
         s.demo_mode = True
     if os.environ.get("ANIME_TTS_PROVIDER"):
