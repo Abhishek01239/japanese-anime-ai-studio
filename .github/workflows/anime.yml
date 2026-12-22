@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       genre:
-        description: Anime genre
+        description: Story genre
         type: choice
         options: [action, adventure, fantasy, romance, mystery, horror, science_fiction, slice_of_life, supernatural]
         default: adventure
@@ -49,7 +49,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install system tools (CPU only; no GPU on this runner)
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng libegl1
       - name: Install Python dependencies
         run: pip install -r requirements.txt
       - name: Free disk space for ComfyUI models

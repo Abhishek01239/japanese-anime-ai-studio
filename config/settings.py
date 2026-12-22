@@ -44,7 +44,10 @@ class Settings:
     character_generation_quality: str = "high"   # low | medium | high
     image_model: str = "animagine-xl-3.1.safetensors"
     animation_complexity: str = "medium"         # low | medium | high
-    animation_backend: str = "cpu"               # cpu | local | kaggle | blender | opentoonz
+    animation_backend: str = "rig2d"             # rig2d | cpu | local | kaggle | blender | opentoonz
+    # cartoon: rigged 2D cartoon characters drawn as vectors (rig2d backend);
+    # anime: the older SDXL anime character pipeline
+    art_style: str = "cartoon"
     voice_language: str = "en"
     music_volume: float = 0.18
     dialogue_volume: float = 1.0
@@ -177,6 +180,8 @@ def load_settings(config_path: str | Path | None = None, overrides: dict | None 
         s.comfyui_expression_set = os.environ["COMFYUI_EXPRESSION_SET"]
     if os.environ.get("COMFYUI_TIMEOUT_SECONDS"):
         s.comfyui_timeout_seconds = int(os.environ["COMFYUI_TIMEOUT_SECONDS"])
+    if os.environ.get("ART_STYLE"):
+        s.art_style = os.environ["ART_STYLE"]
     if os.environ.get("ANIMATION_BACKEND"):
         s.animation_backend = os.environ["ANIMATION_BACKEND"]
     if os.environ.get("ANIME_STORY", "").strip():

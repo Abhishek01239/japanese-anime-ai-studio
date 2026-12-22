@@ -223,6 +223,15 @@ class Orchestrator:
                     self._db_asset(stored, gen["source"], {"character": profile["slug"]})
                 return gen
 
+            if self.s.animation_backend == "rig2d":
+                # drawn as a vector rig from the profile: no images to generate
+                self.log(f"character {profile['name']}: 2D rig built from the profile")
+                worn = dict(profile)
+                clothing = extracted["appearance"].get("clothing")
+                if clothing:      # same person, this episode's outfit
+                    worn["appearance"] = {**profile.get("appearance", {}), "clothing": clothing}
+                profiles[profile["name"]] = {"profile": worn, "dir": char_dir}
+                continue
             tid = task_key("character", f"{profile['identity_hash']}-{CHARACTER_PIPELINE}")
             _, skipped = self.tasks.run(tid, make_assets, outputs=[str(front)])
             if skipped:
@@ -248,6 +257,13 @@ class Orchestrator:
 
     def stage_backgrounds(self, screenplay) -> dict:
         backgrounds = {}
+        if self.s.animation_backend == "rig2d" and self.s.art_style == "paper":
+            # paper cut-out scenery is built by the renderer itself
+            for scene in screenplay["scenes"]:
+                backgrounds[scene["scene_number"]] = {"key": "paper", "layers": {},
+                                                      "source": "paper"}
+            self.log("backgrounds: paper cut-out scenery (built while rendering)")
+            return backgrounds
         for scene in screenplay["scenes"]:
             bg_dir = self.ep_dir / "backgrounds"
 
@@ -337,6 +353,9 @@ class Orchestrator:
                 shots_path.write_text(json.dumps(shots, indent=2), encoding="utf-8")
             plans.append((n, scene, shots))
 
+        if self.s.animation_backend == "rig2d":
+            return self._rig2d_scenes(plans, profiles, backgrounds, audio,
+                                      screenplay.get("title", ""))
         clips = self._ai_clips(plans, profiles, backgrounds, audio)
 
         for n, scene, shots in plans:
@@ -381,6 +400,36 @@ class Orchestrator:
             kind = (f"AI motion {len(scene_clips)}/{len(sub_shots)} shots" if scene_clips
                     else "CPU animator")
             self.log(f"animation scene {n}: done ({kind})" + (" [reused]" if skipped else ""))
+            if self.should_stop():
+                raise ResumeNeeded("runtime budget reached between scenes")
+        return videos
+
+    def _rig2d_scenes(self, plans, profiles, backgrounds, audio, title="") -> list:
+        """Rigged 2D cartoon: every scene acted and rendered by animation/rig2d."""
+        from animation.rig2d import RIG_VERSION
+        from animation.rig2d.stage import Stage
+        videos = []
+        for n, scene, shots in plans:
+            out = self.ep_dir / "scenes" / f"scene{n}.mp4"
+
+            if n == plans[0][0] and title:
+                scene = {**scene, "title_card": title}
+
+            def make(scene=scene, n=n, shots=shots, out=out):
+                stage = Stage(self.s, profiles, backgrounds[n], scene, audio[n]["timeline"],
+                              audio[n]["duration"], shots)
+                return stage.render(out)
+
+            t0 = time.time()
+            _, skipped = self.tasks.run(
+                task_key("animation", f"{self.episode_key}-{n}-rig2d-{RIG_VERSION}-{self.s.art_style}-"
+                         f"{self.s.width}x{self.s.height}@{self.s.fps}-"
+                         f"{audio[n]['duration']:.3f}-{json.dumps(shots, sort_keys=True)}"),
+                make, outputs=[str(out)])
+            self.cp.mark_scene(n, True)
+            videos.append(str(out))
+            self.log(f"animation scene {n}: 2D rig" + (" [reused]" if skipped else
+                                                        f" rendered in {time.time() - t0:.0f}s"))
             if self.should_stop():
                 raise ResumeNeeded("runtime budget reached between scenes")
         return videos

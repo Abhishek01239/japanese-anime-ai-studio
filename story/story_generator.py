@@ -28,10 +28,12 @@ STORY_SCHEMA_HINT = """Return ONLY a JSON object with this shape:
  "scenes": [{"scene_number": int, "location": str, "description": str,
    "background": str, "camera": str, "duration_seconds": int,
    "movements": [str], "sound_effects": [str], "effects": [str],
-   "dialogue": [{"speaker": str, "text": str, "emotion": str}]}]
+   "dialogue": [{"speaker": str, "text": str, "emotion": str, "action": str}]}]
 }
 Original characters and story only. No copyrighted characters or franchises.
-Every dialogue speaker must appear in characters (or be "Narrator")."""
+Every dialogue speaker must appear in characters (or be "Narrator").
+"action" is what the speaker does while saying the line, in a few words
+(e.g. "waves", "walks toward Kuro", "jumps", "points at the lantern", "nods")."""
 
 
 class StoryGenerationError(RuntimeError):
@@ -57,7 +59,8 @@ def pick_groq_model(model_ids: list[str]) -> str | None:
 
 class GroqStoryGenerator:
     def __init__(self, api_key: str, model: str = "llama-3.3-70b-versatile",
-                 timeout: int = 120, max_retries: int = 3, session=None):
+                 timeout: int = 120, max_retries: int = 3, session=None,
+                 medium: str = "2D animated cartoon"):
         if not api_key:
             raise StoryGenerationError("GROQ_API_KEY is not set")
         self.api_key = api_key
@@ -65,6 +68,7 @@ class GroqStoryGenerator:
         self.timeout = timeout
         self.max_retries = max_retries
         self.session = session or requests.Session()
+        self.medium = medium
 
     def generate(self, genre: str, num_scenes: int, duration_seconds: int,
                  existing_characters: list[dict] | None = None,
@@ -74,7 +78,7 @@ class GroqStoryGenerator:
             reuse = ("\nReuse these existing characters with identical appearance "
                      f"when they fit: {json.dumps(existing_characters)[:2000]}")
         series = f"\n{series_context}" if series_context else ""
-        prompt = (f"Write an original Japanese anime episode. Genre: {genre}. "
+        prompt = (f"Write an original {self.medium} episode. Genre: {genre}. "
                   f"Exactly {num_scenes} scenes, total about {duration_seconds} seconds. "
                   "Engaging opening, character development, an emotional beat, a twist, "
                   f"and a satisfying episode ending.\n{STORY_SCHEMA_HINT}{series}{reuse}")
@@ -83,7 +87,7 @@ class GroqStoryGenerator:
     def adapt(self, story_text: str, genre: str, num_scenes: int,
               duration_seconds: int) -> dict:
         """Turn a person's own story (any length, any language) into story JSON."""
-        prompt = ("Adapt the story below into a Japanese anime episode. Keep its "
+        prompt = (f"Adapt the story below into a {self.medium} episode. Keep its "
                   "characters, events, setting and ending; invent only what is missing "
                   "(appearance, camera, dialogue lines). Write the dialogue in English. "
                   f"Use {num_scenes} scenes or as many as the story needs (at most 12), "
@@ -225,6 +229,11 @@ class DemoStoryGenerator:
         return story
 
 
+def medium_for(settings) -> str:
+    return ("Japanese anime" if getattr(settings, "art_style", "cartoon") == "anime"
+            else "2D animated cartoon")
+
+
 def parse_story_input(text: str):
     """Story JSON (dict) when the text is JSON, else None (plain story text).
 
@@ -260,7 +269,8 @@ def provided_story(settings) -> dict:
             "a plain-text story needs GROQ_API_KEY to be turned into scenes; without "
             "it, write the story as JSON (schema in AGENTS.md) and pass that instead")
     return GroqStoryGenerator(settings.groq_api_key, settings.groq_model,
-                              max_retries=settings.max_retries).adapt(
+                              max_retries=settings.max_retries,
+                              medium=medium_for(settings)).adapt(
         settings.story_input, settings.genre, settings.num_scenes,
         settings.episode_duration_seconds)
 
@@ -273,6 +283,7 @@ def generate_story(settings, existing_characters=None, series_context: str = "")
                                              settings.episode_duration_seconds,
                                              existing_characters, series_context)
     return GroqStoryGenerator(settings.groq_api_key, settings.groq_model,
-                              max_retries=settings.max_retries).generate(
+                              max_retries=settings.max_retries,
+                              medium=medium_for(settings)).generate(
         settings.genre, settings.num_scenes, settings.episode_duration_seconds,
         existing_characters, series_context)

@@ -142,16 +142,28 @@ def _cover(img, w: int, h: int, anchor_y: float = 0.85):
     return big.crop((left, top, left + w, top + h))
 
 
+def flatten(img: Image.Image, colors: int = 28) -> Image.Image:
+    """Painted image -> flat 2D cartoon colours, so vector characters sit in it."""
+    from PIL import ImageFilter
+    small = img.convert("RGB").filter(ImageFilter.MedianFilter(5))
+    small = small.filter(ImageFilter.ModeFilter(5))
+    flat = small.quantize(colors=colors, method=Image.Quantize.MEDIANCUT).convert("RGB")
+    return flat.filter(ImageFilter.SMOOTH_MORE)
+
+
 def _paint_background(scene, settings, comfy_client, cache_key, out_dir):
     """One painted anime background from SDXL (+ anime ESRGAN upscale)."""
     import io
     from image_generation.workflow_manager import build_txt2img_workflow, build_upscale_workflow
     seed = int(hashlib.sha256(cache_key.encode()).hexdigest()[:8], 16) % (2 ** 31)
     # eye level with open ground in front: characters are composited standing on it
+    cartoon = getattr(settings, "art_style", "anime") == "cartoon"
+    style = ("2d cartoon background, flat colors, clean shapes, simple shading, "
+             "storybook illustration, vector art style" if cartoon else
+             f"anime background art, detailed background, {settings.visual_style}")
     prompt = (f"no humans, scenery, {scene.get('background') or scene.get('location', '')}, "
               f"{scene.get('location', '')}, eye level, empty ground in foreground, "
-              f"horizon, anime background art, detailed background, wide shot, "
-              f"{settings.visual_style}, masterpiece, best quality, very aesthetic")
+              f"horizon, wide shot, {style}, masterpiece, best quality, very aesthetic")
     wf = build_txt2img_workflow(prompt, BG_NEGATIVE, settings.image_model, seed,
                                 width=SDXL_WIDE[0], height=SDXL_WIDE[1],
                                 steps=getattr(settings, "comfyui_steps", 28))
@@ -189,7 +201,9 @@ def generate_background(scene: dict, out_dir: str | Path, width: int, height: in
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     key = location_key(scene)
-    cache_key = slugify(f"{key}-{scene.get('background','')[:40]}-{BACKGROUND_VERSION}") or key
+    style = getattr(settings, "art_style", "anime") if settings is not None else "anime"
+    cache_key = slugify(f"{key}-{scene.get('background','')[:40]}-{BACKGROUND_VERSION}"
+                        + ("-cartoon" if style == "cartoon" else "")) or key
     layer_paths = {name: out_dir / f"{cache_key}_{name}.png" for name in ("far", "mid", "near")}
     meta_path = out_dir / f"{cache_key}.json"
     if all(p.exists() for p in layer_paths.values()) and meta_path.exists():
@@ -201,6 +215,8 @@ def generate_background(scene: dict, out_dir: str | Path, width: int, height: in
     if comfy_client is not None and comfy_client.is_available() and settings is not None:
         try:
             painted = _paint_background(scene, settings, comfy_client, cache_key, out_dir)
+            if style == "cartoon":
+                painted = flatten(painted)
             # the animator draws the far layer 1.25x the 1.2x stage width
             _cover(painted, int(width * 1.5), int(height * 1.2)).convert("RGBA").save(
                 layer_paths["far"])
