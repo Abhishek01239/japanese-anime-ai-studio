@@ -5,19 +5,22 @@ Made for AI agents that were handed only this repository's link:
     python animate.py                                  # original story (or the example)
     python animate.py --story-file stories/my_story.json
     python animate.py --story "A shy girl finds a talking fox at a shrine..."
-    python animate.py --quality full                   # real SDXL anime art
+    python animate.py --quality preview                # quick check in minutes
 
 It installs what is missing (Python packages, and ffmpeg when it can), picks
 the best quality this machine can do in reasonable time, runs the whole
 pipeline and prints where the MP4 is. Read AGENTS.md for the story format.
 
 Quality:
-  preview  quick procedural art, minutes on any machine (default without a GPU)
-  full     ComfyUI + Animagine XL anime art (default with an NVIDIA GPU;
-           hours on a CPU). Installs ComfyUI and downloads ~7 GB of models.
-  auto     full on a GPU, preview otherwise
-Kaggle GPU motion (AnimateDiff) is used when KAGGLE_USERNAME and KAGGLE_KEY
-are set; otherwise the CPU animator is used.
+  full     (default) SDXL anime characters and painted backgrounds, every shot
+           redrawn as AI anime motion with AnimateDiff. Fast on an NVIDIA GPU;
+           on a CPU it works too but takes many hours (it checkpoints: run
+           again with --resume after any stop). Downloads ~13 GB of models.
+  preview  quick procedural art and the CPU puppet animator, minutes anywhere
+Full quality animates every shot with AnimateDiff: on a free Kaggle GPU when
+KAGGLE_USERNAME and KAGGLE_KEY are set, otherwise on this machine (a fast
+few-step mode that also works on a CPU, just slowly). Preview uses the quick
+CPU puppet animator.
 """
 from __future__ import annotations
 
@@ -114,7 +117,8 @@ def main(argv=None) -> int:
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--story", default=None, help="story text or story JSON")
     p.add_argument("--story-file", default=None, help="file with story JSON or text")
-    p.add_argument("--quality", choices=["auto", "preview", "full"], default="auto")
+    p.add_argument("--quality", choices=["full", "preview", "auto"], default="full",
+                   help="auto = full on a GPU, preview otherwise")
     p.add_argument("--genre", default=None)
     p.add_argument("--resume", action="store_true", help="continue the last unfinished run")
     args = p.parse_args(argv)
@@ -133,8 +137,9 @@ def main(argv=None) -> int:
     env = os.environ
     if quality == "full":
         if not gpu:
-            say("full quality on a CPU takes many hours (it checkpoints; "
-                "rerun with --resume after any stop)")
+            say("no GPU: full quality on a CPU takes many hours (characters ~1 h each, "
+                "animation ~5 min per 2 s of video). Progress is saved; after any stop "
+                "run again with --resume. Use --quality preview for a quick check.")
         if start_comfyui():
             env["COMFYUI_MODE"] = "cpu_actions"
             env["COMFYUI_URL"] = "http://127.0.0.1:8188"
@@ -146,9 +151,13 @@ def main(argv=None) -> int:
         env["COMFYUI_MODE"] = "off"
 
     kaggle = bool(env.get("KAGGLE_USERNAME") and env.get("KAGGLE_KEY"))
-    env["ANIMATION_BACKEND"] = "kaggle" if kaggle else "cpu"
-    say("animation: " + ("AnimateDiff on a Kaggle GPU" if kaggle else
-                         "CPU animator (set KAGGLE_USERNAME/KAGGLE_KEY for AnimateDiff)"))
+    if quality == "preview":
+        env["ANIMATION_BACKEND"] = "cpu"
+        say("animation: quick CPU puppet animator (use --quality full for AnimateDiff)")
+    else:
+        env["ANIMATION_BACKEND"] = "kaggle" if kaggle else "local"
+        say("animation: AnimateDiff " + ("on a free Kaggle GPU" if kaggle else
+            "on this machine" + ("" if gpu else " (CPU: hours; it resumes with --resume)")))
 
     run_args = ["--resume"] if args.resume else []
     if not args.resume:
@@ -161,7 +170,19 @@ def main(argv=None) -> int:
         run_args += ["--width", "1280", "--height", "720"]
 
     from engine.main import main as run_pipeline
+    from config.settings import load_settings
+    from scripts.chain_resume import find_resumable
     rc = run_pipeline(run_args)
+    # each run stops itself after ~5.5 h (the GitHub Actions limit) and saves its
+    # progress; on this machine just carry on until the episode is finished
+    for _ in range(30):
+        _, unfinished = find_resumable(load_settings().work_dir)
+        if rc != 0 or unfinished is None:
+            break
+        say(f"continuing {unfinished['episode_key']} from its last checkpoint")
+        rc = run_pipeline(["--resume", "--episode-key", unfinished["episode_key"]]
+                          + (["--width", "1280", "--height", "720"]
+                             if quality == "preview" else []))
 
     videos = sorted(glob.glob("data/production/*/output/*.mp4"), key=os.path.getmtime)
     if rc == 0 and videos:

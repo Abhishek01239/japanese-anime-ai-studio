@@ -44,13 +44,15 @@ def log(msg: str) -> None:
 
 
 def ensure_packages() -> None:
-    try:
-        import diffusers  # noqa: F401
-        import imageio_ffmpeg  # noqa: F401
-        from diffusers import AnimateDiffSparseControlNetPipeline  # noqa: F401
-    except ImportError:
-        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "diffusers>=0.32",
-                        "accelerate", "imageio-ffmpeg"], check=True)
+    import importlib.util
+    # checked without importing: diffusers decides at import time whether
+    # peft (needed for the LCM LoRA) is available
+    needed = {"diffusers": "diffusers>=0.32", "accelerate": "accelerate",
+              "imageio_ffmpeg": "imageio-ffmpeg", "peft": "peft",
+              "transformers": "transformers"}
+    missing = [pkg for mod, pkg in needed.items() if importlib.util.find_spec(mod) is None]
+    if missing:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", *missing], check=True)
 
 
 def load_pipeline(job: dict):
@@ -59,20 +61,41 @@ def load_pipeline(job: dict):
     from diffusers.models import AutoencoderKL, MotionAdapter, SparseControlNetModel
 
     cuda = torch.cuda.is_available()
+    if not cuda:
+        torch.set_num_threads(os.cpu_count() or 4)
     dtype = torch.float16 if cuda else torch.float32
     variant = "fp16" if cuda else None
     log(f"device: {'cuda ' + torch.cuda.get_device_name(0) if cuda else 'cpu'}")
     adapter = MotionAdapter.from_pretrained(job["motion_adapter"], torch_dtype=dtype,
                                             variant=variant)
-    control = SparseControlNetModel.from_pretrained(job["sparsectrl"], torch_dtype=dtype,
-                                                    variant=variant)
     vae = AutoencoderKL.from_pretrained(job["vae"], torch_dtype=dtype)
-    pipe = AnimateDiffSparseControlNetPipeline.from_pretrained(
-        job["base_model"], motion_adapter=adapter, controlnet=control, vae=vae,
-        torch_dtype=dtype)
-    pipe.scheduler = DPMSolverMultistepScheduler.from_config(
-        pipe.scheduler.config, beta_schedule="linear", algorithm_type="dpmsolver++",
-        use_karras_sigmas=True)
+    if job.get("mode") == "v2v":
+        from diffusers import AnimateDiffVideoToVideoPipeline
+        pipe = AnimateDiffVideoToVideoPipeline.from_pretrained(
+            job["base_model"], motion_adapter=adapter, vae=vae, torch_dtype=dtype)
+    else:
+        control = SparseControlNetModel.from_pretrained(job["sparsectrl"], torch_dtype=dtype,
+                                                        variant=variant)
+        pipe = AnimateDiffSparseControlNetPipeline.from_pretrained(
+            job["base_model"], motion_adapter=adapter, controlnet=control, vae=vae,
+            torch_dtype=dtype)
+    if job.get("scheduler") == "fast":
+        # Hyper-SD speed LoRA: 8 steps instead of 20-25 and no second
+        # (guidance) pass, roughly 6x less work, which makes CPU rendering practical
+        from diffusers import DDIMScheduler
+        repo, weight = job.get("speed_lora", ["ByteDance/Hyper-SD",
+                                              "Hyper-SD15-8steps-lora.safetensors"])
+        # weight_name given: no repo listing call, which some networks refuse
+        pipe.load_lora_weights(repo, weight_name=weight, adapter_name="speed")
+        pipe.fuse_lora(lora_scale=job.get("speed_lora_scale", 1.0))
+        pipe.unload_lora_weights()
+        pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config,
+                                                   beta_schedule="linear",
+                                                   timestep_spacing="trailing")
+    else:
+        pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+            pipe.scheduler.config, beta_schedule="linear", algorithm_type="dpmsolver++",
+            use_karras_sigmas=True)
     if job.get("ip_adapter_scale", 0) > 0:
         pipe.load_ip_adapter("h94/IP-Adapter", subfolder="models",
                              weight_name="ip-adapter_sd15.safetensors")
@@ -100,18 +123,77 @@ def write_clip(frames, path: Path, fps: int) -> None:
     tmp.replace(path)
 
 
+OVERLAP = 2  # video-to-video windows share frames that are crossfaded
+
+
+def v2v_windows(n: int) -> list[tuple[int, int]]:
+    """(start, length) windows of at most 16 frames covering n frames.
+
+    Neighbours share OVERLAP frames; the last window may be shorter (8 or
+    more frames still animate well), so no frames are rendered twice for nothing."""
+    if n <= WINDOW:
+        return [(0, n)]
+    wins, start = [], 0
+    while start + WINDOW < n:
+        wins.append((start, WINDOW))
+        start += WINDOW - OVERLAP
+    length = n - start
+    if length < 8:
+        start, length = n - 8, 8
+    wins.append((start, length))
+    return wins
+
+
+def animate_shot_v2v(pipe, cuda: bool, job: dict, shot: dict, budget_left) -> list:
+    """Redraw the CPU animator's frames of this shot as one coherent anime clip.
+
+    The source frames fix characters, layout and the motion beats; AnimateDiff
+    repaints them with a consistent anime look and natural in-between motion
+    (hair, cloth, faces) at the given strength."""
+    import torch
+    from PIL import Image
+    w, h = job["width"], job["height"]
+    src = [Image.open(p).convert("RGB").resize((w, h), Image.LANCZOS)
+           for p in sorted((JOB_DIR / shot["frames"]).glob("*.png"))]
+    n = len(src)
+    if n < 8:
+        src = src + [src[-1]] * (8 - n)
+    out: list = []
+    for i, (start, length) in enumerate(v2v_windows(len(src))):
+        if i and budget_left() < job.get("window_seconds_estimate", 120) * 0.5:
+            break
+        gen = torch.Generator("cuda" if cuda else "cpu").manual_seed(shot["seed"])
+        frames = pipe(video=src[start:start + length], prompt=shot["prompt"],
+                      negative_prompt=job["negative"], strength=job.get("strength", 0.6),
+                      width=w, height=h,
+                      num_inference_steps=job["steps"], guidance_scale=job["guidance"],
+                      generator=gen).frames[0]
+        shared = len(out) - start  # frames this window repeats from the last one
+        for k in range(max(0, shared)):
+            a = (k + 1) / (shared + 1)
+            out[start + k] = Image.blend(out[start + k], frames[k], a)
+        out.extend(frames[max(0, shared):])
+    return out[:n]
+
+
+def shot_windows(job: dict, shot: dict) -> int:
+    if job.get("mode") == "v2v":
+        return len(v2v_windows(max(shot.get("count") or WINDOW, 8)))
+    needed = max(WINDOW, int(math.ceil(shot["seconds"] * job["fps"])))
+    windows = 1 + max(0, math.ceil((needed - WINDOW) / (WINDOW - 1)))
+    return min(windows, job.get("max_windows", 6))
+
+
 def animate_shot(pipe, cuda: bool, job: dict, shot: dict, budget_left) -> list:
     import torch
     from PIL import Image
     w, h, fps = job["width"], job["height"], job["fps"]
     key = Image.open(JOB_DIR / shot["keyframe"]).convert("RGB").resize((w, h), Image.LANCZOS)
-    needed = max(WINDOW, int(math.ceil(shot["seconds"] * fps)))
-    windows = 1 + max(0, math.ceil((needed - WINDOW) / (WINDOW - 1)))
-    windows = min(windows, job.get("max_windows", 6))
+    windows = shot_windows(job, shot)
     frames: list = []
     start = key
     for i in range(windows):
-        if i and budget_left() < job.get("window_seconds_estimate", 120):
+        if i and budget_left() < job.get("window_seconds_estimate", 120) * 0.5:
             break  # keep what we have; the runner holds the last frame for the rest
         gen = torch.Generator("cuda" if cuda else "cpu").manual_seed(shot["seed"] + i)
         kwargs = {}
@@ -146,13 +228,18 @@ def main() -> None:
     ensure_packages()
     pipe, cuda = load_pipeline(job)
     budget_left = lambda: MAX_SECONDS - (time.time() - START)  # noqa: E731
+    est = job.get("window_seconds_estimate", 120)
     for n, shot in enumerate(job["shots"], 1):
-        if budget_left() < job.get("window_seconds_estimate", 120) * 1.5:
+        if (clips / f"{shot['id']}.mp4").exists():
+            status["done"].append(shot["id"])  # finished by an earlier run
+            continue
+        if budget_left() < est * (shot_windows(job, shot) + 0.5):
             log("time budget reached; stopping early")
             break
         t0 = time.time()
         try:
-            frames = animate_shot(pipe, cuda, job, shot, budget_left)
+            animate = animate_shot_v2v if job.get("mode") == "v2v" else animate_shot
+            frames = animate(pipe, cuda, job, shot, budget_left)
             write_clip(frames, clips / f"{shot['id']}.mp4", job["fps"])
             status["done"].append(shot["id"])
             log(f"shot {n}/{len(job['shots'])} {shot['id']}: {len(frames)} frames "

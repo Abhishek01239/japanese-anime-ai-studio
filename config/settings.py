@@ -44,7 +44,7 @@ class Settings:
     character_generation_quality: str = "high"   # low | medium | high
     image_model: str = "animagine-xl-3.1.safetensors"
     animation_complexity: str = "medium"         # low | medium | high
-    animation_backend: str = "cpu"               # cpu | kaggle | blender | opentoonz
+    animation_backend: str = "cpu"               # cpu | local | kaggle | blender | opentoonz
     voice_language: str = "en"
     music_volume: float = 0.18
     dialogue_volume: float = 1.0
@@ -99,6 +99,19 @@ class Settings:
     kaggle_ip_adapter_scale: float = 0.0
     kaggle_max_rounds: int = 2
     kaggle_poll_seconds: int = 60
+    # Without a Kaggle GPU, run the same AnimateDiff animation on this machine
+    # (CPU included) in a fast few-step mode (Hyper-SD LoRA); episodes then spread over a
+    # few chained workflow runs. False = the quick CPU puppet animator instead.
+    # how much AnimateDiff may redraw the CPU animator's frames (0-1): higher
+    # = more anime motion and detail, lower = closer to the original frames
+    ai_motion_strength: float = 0.55
+    local_animatediff: bool = True
+    local_ad_width: int = 512
+    local_ad_height: int = 288
+    local_ad_fps: int = 8
+    local_ad_steps: int = 8
+    local_ad_guidance: float = 1.0
+    local_ad_window_seconds: int = 300
     character_reference_dir: str = "assets/characters"
     rembg_model_dir: str = "models/rembg"
     face_model_dir: str = "models/face_detect"

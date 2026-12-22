@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from animation.blender_engine import BlenderEngine, BlenderUnavailable
+from animation.local_animatediff import LocalShots
 from animation.kaggle_backend import (KaggleShots, KaggleUnavailable, kaggle_configured,
                                       shot_clip_to_scene_part, split_shots)
 from animation.scene_animator import ResumeNeeded, SceneAnimator
@@ -336,7 +337,7 @@ class Orchestrator:
                 shots_path.write_text(json.dumps(shots, indent=2), encoding="utf-8")
             plans.append((n, scene, shots))
 
-        clips = self._kaggle_clips(plans, profiles, backgrounds, audio)
+        clips = self._ai_clips(plans, profiles, backgrounds, audio)
 
         for n, scene, shots in plans:
             out = self.ep_dir / "scenes" / f"scene{n}.mp4"
@@ -384,29 +385,49 @@ class Orchestrator:
                 raise ResumeNeeded("runtime budget reached between scenes")
         return videos
 
-    def _kaggle_clips(self, plans, profiles, backgrounds, audio) -> dict:
-        """Animate all shots on a free Kaggle GPU; {} when not set up or failing."""
-        if self.s.animation_backend != "kaggle":
+    def _ai_clips(self, plans, profiles, backgrounds, audio) -> dict:
+        """AnimateDiff clips: on a free Kaggle GPU when set up, else on this machine.
+
+        Returns {} (the CPU puppet animator is used) for the cpu backend or
+        when both routes are unavailable."""
+        backend = self.s.animation_backend
+        if backend not in ("kaggle", "local"):
             return {}
-        if not kaggle_configured():
-            self.log("animation: Kaggle credentials not set (KAGGLE_USERNAME/KAGGLE_KEY); "
-                     "using the CPU animator")
+        jobs = []
+        for n, scene, shots in plans:
+            if not shots:
+                continue
+            jobs.append({"scene": scene, "timeline": audio[n]["timeline"],
+                         "duration": audio[n]["duration"], "shots": shots,
+                         "sub_shots": split_shots(shots, n), "profiles": profiles,
+                         "animator": SceneAnimator(self.s, profiles, backgrounds[n])})
+        if backend == "kaggle":
+            if not kaggle_configured():
+                self.log("animation: Kaggle credentials not set (KAGGLE_USERNAME/KAGGLE_KEY)")
+            else:
+                try:
+                    clips = KaggleShots(self.s, self.ep_dir, self.cp, self.log).run(
+                        jobs, should_stop=self.should_stop)
+                    if clips:
+                        return clips
+                except ResumeNeeded:
+                    raise
+                except (KaggleUnavailable, Exception) as e:  # never lose the episode
+                    self.log(f"animation: Kaggle failed ({str(e)[:300]})")
+        if not self.s.local_animatediff or self.s.demo_mode:
+            # demo mode is the quick no-download check: puppet animator only
+            self.log("animation: using the CPU animator")
             return {}
+        self.log("animation: AnimateDiff on this machine (slow on a CPU; resumes across runs)")
         try:
-            jobs = []
-            for n, scene, shots in plans:
-                if not shots:
-                    continue
-                jobs.append({"scene": scene, "timeline": audio[n]["timeline"],
-                             "duration": audio[n]["duration"], "shots": shots,
-                             "sub_shots": split_shots(shots, n), "profiles": profiles,
-                             "animator": SceneAnimator(self.s, profiles, backgrounds[n])})
-            return KaggleShots(self.s, self.ep_dir, self.cp, self.log).run(
-                jobs, should_stop=self.should_stop)
+            return LocalShots(self.s, self.ep_dir, self.cp, self.log).run(
+                jobs, seconds_left=lambda: self.s.runtime_limit_seconds
+                - (time.time() - self.start))
         except ResumeNeeded:
             raise
-        except (KaggleUnavailable, Exception) as e:  # never lose the episode over Kaggle
-            self.log(f"animation: Kaggle failed ({str(e)[:300]}); using the CPU animator")
+        except Exception as e:
+            self.log(f"animation: local AnimateDiff failed ({str(e)[:300]}); "
+                     "using the CPU animator")
             return {}
 
     def _scene_from_clips(self, animator, scene, scene_audio, shots, sub_shots, clips,

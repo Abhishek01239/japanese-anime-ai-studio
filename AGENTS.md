@@ -26,12 +26,15 @@ the repo or ask for setup; do this:
    python animate.py --story-file stories/<name>.json
    ```
 
-   - With an NVIDIA GPU it makes real SDXL anime art automatically.
+   - With an NVIDIA GPU it makes the full quality automatically: SDXL anime
+     characters and backgrounds, and every shot redrawn as AI anime motion
+     (AnimateDiff).
    - Without one it makes a quick preview in minutes. `--quality full` gives
-     the real anime art on a CPU too, but takes hours; if it stops, run the
-     same command with `--resume`.
-   - If `KAGGLE_USERNAME` and `KAGGLE_KEY` are set, motion is AnimateDiff on a
-     free Kaggle GPU.
+     the same full quality on a CPU too, but takes many hours (about 4–5 minutes
+     per 2 seconds of animation on 4 cores); if it stops, run the same
+     command with `--resume`.
+   - If `KAGGLE_USERNAME` and `KAGGLE_KEY` are set, the AnimateDiff step runs
+     on a free Kaggle GPU instead.
 4. Give the person the MP4 (`data/production/<episode>/output/*.mp4`).
 
 No terminal or code execution (a chat-only assistant)? You cannot run the

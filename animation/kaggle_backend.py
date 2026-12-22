@@ -187,20 +187,24 @@ def split_shots(shots: list[dict], scene_number: int) -> list[dict]:
     return out
 
 
-class KaggleShots:
-    """Animate every shot of an episode on Kaggle; returns {shot id: clip path}."""
+class AIShots:
+    """Shared job building for the AnimateDiff backends (Kaggle GPU, local CPU)."""
 
-    def __init__(self, settings, ep_dir: Path, checkpoint, log=print, cli: KaggleCLI | None = None):
+    folder_name = "kaggle"
+
+    def __init__(self, settings, ep_dir: Path, checkpoint, log=print):
         self.s = settings
-        self.dir = Path(ep_dir) / "kaggle"
+        self.dir = Path(ep_dir) / self.folder_name
         self.clips = self.dir / "clips"
         self.clips.mkdir(parents=True, exist_ok=True)
         self.cp = checkpoint
         self.log = log
-        self.cli = cli or KaggleCLI()
-        user = _username()
-        self.dataset_ref = f"{user}/{settings.kaggle_dataset_slug}"
-        self.kernel_ref = f"{user}/{settings.kaggle_kernel_slug}"
+
+    def job_params(self) -> dict:
+        return {"fps": self.s.kaggle_fps, "width": self.s.kaggle_width,
+                "height": self.s.kaggle_height, "steps": self.s.kaggle_steps,
+                "guidance": 7.0, "ip_adapter_scale": 0.0, "max_windows": 4,
+                "mode": "v2v", "strength": self.s.ai_motion_strength}
 
     # -- job building -------------------------------------------------------
     def build_job(self, scene_jobs: list[dict]) -> tuple[dict, Path]:
@@ -209,7 +213,8 @@ class KaggleShots:
         if folder.exists():
             shutil.rmtree(folder)
         (folder / "keyframes").mkdir(parents=True)
-        w, h = self.s.kaggle_width, self.s.kaggle_height
+        params = self.job_params()
+        w, h = params["width"], params["height"]
         shots_out = []
         digest = hashlib.sha256()
         for sj in scene_jobs:
@@ -218,22 +223,38 @@ class KaggleShots:
                 if (self.clips / f"{sub['id']}.mp4").exists():
                     continue
                 t = sub["start_seconds"] + min(0.4, sub["duration_seconds"] * 0.3)
-                frame = sj["animator"].render_frame(scene, timeline, t, sj["duration"],
-                                                    int(t * self.s.fps), sj["shots"])
-                key_path = folder / "keyframes" / f"{sub['id']}.png"
-                frame.resize((w, h)).save(key_path)
                 line = next((l for l in timeline if l["start"] <= t < l["end"]), None)
                 prompt = _scene_prompt(scene, sub, sj["profiles"], line)
                 seed = int(hashlib.sha256(sub["id"].encode()).hexdigest()[:8], 16) % 2 ** 31
-                shots_out.append({"id": sub["id"], "keyframe": f"keyframes/{sub['id']}.png",
-                                  "prompt": prompt, "seconds": sub["duration_seconds"],
-                                  "seed": seed})
-                digest.update(key_path.read_bytes())
+                shot = {"id": sub["id"], "prompt": prompt,
+                        "seconds": sub["duration_seconds"], "seed": seed}
+                if params.get("mode") == "v2v":
+                    # every frame of the shot from the CPU animator: AnimateDiff
+                    # redraws them, so characters and layout cannot drift
+                    fps = params["fps"]
+                    count = max(1, int(round(sub["duration_seconds"] * fps)))
+                    fdir = folder / "frames" / sub["id"]
+                    fdir.mkdir(parents=True)
+                    for i in range(count):
+                        ft = sub["start_seconds"] + i / fps
+                        frame = sj["animator"].render_frame(scene, timeline, ft, sj["duration"],
+                                                            int(ft * self.s.fps), sj["shots"])
+                        fpath = fdir / f"f{i:04d}.png"
+                        frame.resize((w, h)).save(fpath)
+                        if i in (0, count // 2, count - 1):
+                            digest.update(fpath.read_bytes())
+                    shot.update({"frames": f"frames/{sub['id']}", "count": count})
+                else:
+                    frame = sj["animator"].render_frame(scene, timeline, t, sj["duration"],
+                                                        int(t * self.s.fps), sj["shots"])
+                    key_path = folder / "keyframes" / f"{sub['id']}.png"
+                    frame.resize((w, h)).save(key_path)
+                    shot["keyframe"] = f"keyframes/{sub['id']}.png"
+                    digest.update(key_path.read_bytes())
+                shots_out.append(shot)
                 digest.update(prompt.encode())
         job = {
-            "fps": self.s.kaggle_fps, "width": w, "height": h,
-            "steps": self.s.kaggle_steps, "guidance": 7.0, "control_scale": 1.0,
-            "ip_adapter_scale": self.s.kaggle_ip_adapter_scale, "max_windows": 4,
+            "control_scale": 1.0, **params,
             "base_model": self.s.kaggle_base_model,
             "motion_adapter": "guoyww/animatediff-motion-adapter-v1-5-3",
             "sparsectrl": "guoyww/animatediff-sparsectrl-rgb",
@@ -244,10 +265,27 @@ class KaggleShots:
                                  sort_keys=True).encode())
         job["job_id"] = digest.hexdigest()[:16]
         (folder / "job.json").write_text(json.dumps(job, indent=2), encoding="utf-8")
+        self._job_written(folder)
+        return job, folder
+
+    def _job_written(self, folder: Path) -> None:
+        pass
+
+
+class KaggleShots(AIShots):
+    """Animate every shot of an episode on Kaggle; returns {shot id: clip path}."""
+
+    def __init__(self, settings, ep_dir: Path, checkpoint, log=print, cli: KaggleCLI | None = None):
+        super().__init__(settings, ep_dir, checkpoint, log)
+        self.cli = cli or KaggleCLI()
+        user = _username()
+        self.dataset_ref = f"{user}/{settings.kaggle_dataset_slug}"
+        self.kernel_ref = f"{user}/{settings.kaggle_kernel_slug}"
+
+    def _job_written(self, folder: Path) -> None:
         (folder / "dataset-metadata.json").write_text(json.dumps({
             "title": self.s.kaggle_dataset_slug, "id": self.dataset_ref,
             "licenses": [{"name": "CC0-1.0"}]}), encoding="utf-8")
-        return job, folder
 
     def _kernel_folder(self, job_id: str) -> Path:
         folder = self.dir / "kernel"
