@@ -1,11 +1,13 @@
 # Shared interfaces
 
-Contract version **1.6**, written from the code as it is now. Every agent
+Contract version **1.7**, written from the code as it is now. Every agent
 codes against these definitions. Only the orchestrator changes them: edit
 this file, bump the version, list the affected modules, and add follow-up
 tasks to `AGENT_TASK_BOARD.md`.
 
 Changes in 1.1 (Agent 1): `ik.two_bone(..., min_angle=12)` joint limit; transition blend time is derived from limb travel (`Performer._blend_for`); carrying hands keep `hold_at` through non-IK states; blinks are fully shut for ≥ 0.07 s. Affects: `shorts/choreo.py` (it now passes `hold_at`/`side` on walk and hold beats while carrying).
+
+Changes in 1.7 (Agent 8, integration): `Pose.feet_w` (default 1.0): 1 = feet planted by IK, 0 = posed leg angles, between = blended legs (`lerp_pose` blends it; a pose without feet counts as 0); `FEET_BLEND` = 0.3 s minimum blend when foot mode changes; arm IK picks the elbow side continuously (`ELBOW_SWAP` 60 units). Camera (§8): wide / establish / pan shots glide over `REFRAME` = 0.8 s when the on-stage cast changes; smooth transition length counts the zoom, `SMOOTH_MAX` = 1.3 s and at most 0.7 × the shot; framing widths ease between beats over 0.4 s (director). QA's camera limit is the contract's 4,000 px/s (133.3 px/frame at 30 fps). Affects: `animation/rig2d/rig.py`, `actions.py`, `shorts/camera.py`, `shorts/director.py`, `qa/probes.py` (X10–X14).
 
 Changes in 1.6 (Agent 6): CI interface (§13): `scripts/ci/plan_render.py` freezes the story and writes `plan.json` with contiguous shards; shards render with `render_video.py --story --start --seconds --name shard_NN`; `scripts/ci/join_shards.py` joins them with one soundtrack. `shorts.render._batches` folds a final batch shorter than `MIN_TAIL` (8) frames into the previous one (a few-frame segment has no B-frame delay, and joined it skewed ffprobe's average frame rate). Shorts workflows install `requirements/render.lock` (hashed, CPython 3.11). Affects: `shorts/render.py` (cross-owner edit, X08).
 

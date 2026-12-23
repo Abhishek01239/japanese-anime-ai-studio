@@ -22,7 +22,7 @@ Contract version: SHARED_INTERFACES 1.6. Development branch: `claude/optimistic-
 | 5 | Rendering Engineer | `.claude/agents/rendering-engineer.md` | written |
 | 6 | DevOps Engineer | `.claude/agents/devops-engineer.md` | written |
 | 7 | QA Engineer | `.claude/agents/qa-engineer.md` | written |
-| 8 | Integration Engineer | `.claude/agents/integration-engineer.md` | waiting for the user's prompt |
+| 8 | Integration Engineer | `.claude/agents/integration-engineer.md` | written |
 
 ## Tasks
 
@@ -93,19 +93,27 @@ Contract version: SHARED_INTERFACES 1.6. Development branch: `claude/optimistic-
 | D05 | Security: every action pinned to a commit SHA, `persist-credentials: false`, inputs via env only (fixed injection in `anime.yml` and `resume.yml`), Groq key scoped to one step | 6 | — | TESTING | `tests/test_workflows.py` enforces it | 9861042 |
 | D06 | CI scripts `scripts/ci/plan_render.py`, `join_shards.py`, `summary.py`; tests; `docs/DEVOPS.md` | 6 | D03 | TESTING | `tests/test_workflows.py` (11 tests, incl. a plan → 2 shards → join round trip) | 9861042 |
 | X08 | **Cross-owner edit (by Agent 6, in Agent 5's file):** `_batches` folds a final batch shorter than `MIN_TAIL` frames into the previous one (a 1–7 frame segment has no B-frame delay; joined, ffprobe reported 13.75 fps instead of 15) | 5 | R03 | REVIEW_REQUIRED | `shorts/render.py`, test in `tests/test_renderer.py` | 9861042 |
-| X09 | **For Agent 2/8:** the compiled `story.json` (`short.skit`) written by `run_agents.py` / `render_video.py` does not always validate when loaded again (a sound moved onto a delayed punchline can land past its beat's end); the CI plan works around it by freezing the critic's story | 2 | — | TODO | found while testing the plan job | — |
-| Q01 | **Defect for Agent 1 (MEDIUM):** limbs snap in one frame (9–14 per template), mostly when foot IK engages/releases and when an elbow flips its bend side in a turn; see `docs/QA_REPORT.md` | 1 | — | TODO | `scripts/qa/run_probes.py` "no joint pops"; strict xfail `test_no_joint_pops` | a13f091 |
-| Q02 | **Defect for Agent 3 (HIGH, blocks release):** last_slice 35.87–35.90 s the camera jumps 785 px to another framing for 2 frames inside a smooth wide shot (focus walking off stage) | 3 | — | TODO | `camera.at()` frames 1075–1078; seen in the production MP4; strict xfail `test_camera_smooth` | a13f091 |
-| Q03 | **Defect for Agent 3 (MEDIUM):** "smooth" transitions move 130–230 px per frame | 3 | — | TODO | probe "smooth camera" | a13f091 |
+| X09 | **For Agent 2/8:** the compiled `story.json` (`short.skit`) written by `run_agents.py` / `render_video.py` does not always validate when loaded again (a sound moved onto a delayed punchline can land past its beat's end); the CI plan works around it by freezing the critic's story | 2 | — | TESTING | not reproduced on the 3 templates after the timing fixes; guarded by `test_compiled_story_round_trips` | e5e8374 |
+| Q01 | **Defect for Agent 1 (MEDIUM):** limbs snap in one frame (9–14 per template), mostly when foot IK engages/releases and when an elbow flips its bend side in a turn; see `docs/QA_REPORT.md` | 1 | — | FIXED (X10, X11) | `scripts/qa/run_probes.py` "no joint pops"; strict xfail `test_no_joint_pops` | a13f091 |
+| Q02 | **Defect for Agent 3 (HIGH, blocks release):** last_slice 35.87–35.90 s the camera jumps 785 px to another framing for 2 frames inside a smooth wide shot (focus walking off stage) | 3 | — | FIXED (X12) | `camera.at()` frames 1075–1078; seen in the production MP4; strict xfail `test_camera_smooth` | a13f091 |
+| Q03 | **Defect for Agent 3 (MEDIUM):** "smooth" transitions move 130–230 px per frame | 3 | — | FIXED (X13) | probe "smooth camera" | a13f091 |
 | Q04 | **Defect for Agent 3 (LOW):** head VFX "!" drawn over the caption (last_slice 4.0 s) | 3 | — | TODO | production frames 119–123 | a13f091 |
 | Q05 | **Defect for Agent 3 (LOW):** caption wraps one orphan word (gift_swap opening) | 3 | — | TODO | preview contact sheet | a13f091 |
+| X10 | **Cross-owner edit (by Agent 8, in Agent 1's files):** `Pose.feet_w` blends legs between planted feet and posed angles (knee bends on the way); `FEET_BLEND` 0.3 s; talk gestures from the resting arm; reach FK aligned after blends | 1 | Q01 | REVIEW_REQUIRED | `animation/rig2d/rig.py`, `actions.py`; rig tests 18 pass; joint pops 0 on 3 templates | e5e8374 |
+| X11 | **Cross-owner edit (by Agent 8, in Agent 1's file):** arm IK swings the elbow between its two answers (`ELBOW_SWAP`) instead of flipping | 1 | Q01 | REVIEW_REQUIRED | `animation/rig2d/rig.py`; `test_arm_ik_elbow_never_flips` | e5e8374 |
+| X12 | **Cross-owner edit (by Agent 8, in Agent 3's file):** wide shots glide (`REFRAME` 0.8 s) when the on-stage cast changes | 3 | Q02 | REVIEW_REQUIRED | `shorts/camera.py`; `test_camera_never_jumps_inside_a_shot` | e5e8374 |
+| X13 | **Cross-owner edit (by Agent 8, in Agent 3's file + own director):** zoom-aware smooth duration (`SMOOTH_MAX` 1.3, ≤ 0.7 × shot); director eases framing widths between beats (`EXTENT_BLEND` 0.4 s) | 3 | Q03 | REVIEW_REQUIRED | `shorts/camera.py`, `shorts/director.py`; smooth camera ≤ 133 px/frame | e5e8374 |
+| X14 | **Cross-owner edit (by Agent 8, in QA's files):** camera probe limit = contract 4,000 px/s; blending foot not "planted"; off-stage joints ignored; strict xfails removed | 7 | Q01–Q03 | REVIEW_REQUIRED | `qa/probes.py`, `tests/test_qa_release.py` | e5e8374 |
+| I03 | Integration review and seam tests: story round trip, timeline → every module, coordinates, leg/elbow/camera/extent continuity | 8 | all | DONE | `tests/test_integration_release.py` 14 pass | e5e8374 |
 | Q06 | QA: independent probes `qa/probes.py`, `scripts/qa/run_probes.py`, FFprobe/FFmpeg validator `scripts/qa/validate_render.py`, `tests/test_qa_release.py`, `docs/QA_TEST_PLAN.md`, `docs/QA_REPORT.md` + `docs/qa/` reports, brief | 7 | — | DONE | 59 pass + 6 strict xfails; production render validated (1,800 frames, −14.0 LUFS, −1.7 dBTP, sync ≤17 ms); release **not approved** (Q02) | a13f091 |
 | I01 | Director rewrite composing all modules | 8 | A*, S*, C*, U*, R01 | REVIEW_REQUIRED | `shorts/director.py`; `make_short.py --mode` | df1759e |
 | I02 | AGENTS.md / README.md / plan status | 8 | I01 | REVIEW_REQUIRED | written by the docs helper; mentions agent files not written yet | df1759e |
 | W01 | Free workflow agent team: Groq writer + critic loop, parallel motion/scene/audio checks, render, QA, board on the job summary; wired into `generate-video.yml` and `shorts.yml` | 0 | all | TESTING | `agents/`, `scripts/run_agents.py`, `tests/test_workflow_agents.py` (7 pass, Groq stubbed); local preview runs OK (last_slice 900 frames −13.9 LUFS; fallback gift_swap 885 frames −14.0 LUFS). **Real Groq calls and the GitHub run not yet tried** | — |
-| REL1 | Freeze commit, run the full suite, preview, QA, production render, validate, deliver | 0 | all | NOT_STARTED | the local renders so far used uncommitted code, so they don't count as a release | — |
+| REL1 | Freeze commit, run the full suite, preview, QA, production render, validate, deliver | 8 | all | DONE (artifact upload waits for merge to `main`) | frozen `e5e8374`; 362 pass; 3 previews + production pass validation; `docs/FINAL_RELEASE_REPORT.md` | e5e8374 |
 
-## Renders so far (uncommitted working tree, not a release)
+## Renders so far
+
+Release renders (commit `e5e8374`) are in `docs/FINAL_RELEASE_REPORT.md`. The older ones below used uncommitted code:
 
 | What | Result |
 |---|---|
@@ -163,3 +171,11 @@ Contract version: SHARED_INTERFACES 1.6. Development branch: `claude/optimistic-
 - **Evidence:** actionlint 1.7.12 + shellcheck: no findings on all 6 workflows; `tests/test_workflows.py` 11 pass; full suite passes; lock verified on CPython 3.11; sharded preview simulated end to end.
 - **Outside my files:** X08 (renderer tail batch fix); X09 reported to Agent 2.
 - **Not done:** no GitHub-hosted run of `generate-video.yml` or `shorts.yml` (they are not on main, so GitHub cannot dispatch them yet); `test.yml` runs on this branch's pushes.
+
+### Agent 8: Senior Integration and Release Engineer
+
+- **Built:** integration review of Agents 1–7; fixes for the release blockers at the module seams (X10–X14); seam tests `tests/test_integration_release.py`; release run; `docs/FINAL_RELEASE_REPORT.md`; brief `.claude/agents/integration-engineer.md`.
+- **Contract:** SHARED_INTERFACES 1.6 → 1.7.
+- **Evidence:** frozen commit `e5e8374`; full suite 362 passed, 1 skipped; probes 19/19 on 3 templates; 3 previews and the production MP4 pass `validate_render.py` (1,800 frames, 1080×1920, 30 fps, −14.0 LUFS, −1.7 dBTP, sync ≤ 17 ms).
+- **Outside my files:** X10, X11 (Agent 1), X12, X13 (Agent 3), X14 (QA). Each waits for its owner's review.
+- **Not done:** the GitHub Actions artifact (the workflow can only be dispatched after a merge to `main`, which the owner must approve); Q04, Q05 (LOW) stay open.

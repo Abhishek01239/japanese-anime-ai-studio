@@ -377,6 +377,6 @@ someone works on this repo: `master-orchestrator` (Agent 0),
 `animation-engineer` (Agent 1), `story-timeline-engineer` (Agent 2) and
 `scene-camera-engineer` (Agent 3), `audio-engineer` (Agent 4) and
 `rendering-engineer` (Agent 5), `devops-engineer` (Agent 6) and
-`qa-engineer` (Agent 7) so far; agent 8 is added when its brief is written. The workflow agents load these briefs as their LLM system
+`qa-engineer` (Agent 7) and `integration-engineer` (Agent 8, integration and release; its last release is in `docs/FINAL_RELEASE_REPORT.md`). The workflow agents load these briefs as their LLM system
 prompts, so both teams follow the same rules. Ownership and contracts:
 `docs/AGENT_ARCHITECTURE.md`, `docs/SHARED_INTERFACES.md`.

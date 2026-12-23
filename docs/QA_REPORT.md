@@ -147,7 +147,7 @@ and full-resolution frames at 4.0 s, 5.1 s, 34–37 s, 44 s, 45.8 s and 31.2 s.
   "it" alone on line two.
 - **Suggested fix:** balance the lines when wrapping.
 
-## Release recommendation
+## Release recommendation (Agent 7, commit a13f091; superseded below)
 
 **Not approved for production release.** Gate status:
 
@@ -163,3 +163,25 @@ The file format, timing, frame count and audio meet every target, and the
 motion is clean apart from Q01–Q03. Fix Q02 (and ideally Q01 and Q03), then
 re-run `run_probes.py`, render, `validate_render.py`, and look at the frames
 again before approval.
+
+## Integration re-test (commit e5e8374)
+
+Re-run after Agent 8's integration fixes (X10–X13), on a clean tree.
+
+| Check | Result |
+|---|---|
+| Full suite | 362 passed, 1 skipped, 0 xfail |
+| Probes | 19 / 19 pass on all 3 templates; joint pops 0 / 0 / 0; fastest camera 126 / 117 / 133 px per frame (limit 133.3) |
+| Previews (540×960, 15 fps, full length) | 3 / 3 pass `validate_render.py --mode preview` (`docs/qa/*_preview.qa.md`) |
+| Production (last_slice) | pass: 1,800 frames, 1080×1920, 30 fps, h264 + aac, −14.0 LUFS, −1.7 dBTP, sync ≤ 17 ms (`docs/qa/last_slice_production.qa.md`) |
+| By eye | last_slice 35.8 s: wide shot now glides as Max walks off (Q02 gone); pizza_heist 2.3 s walk into reach: legs bend through, no snap; 4.03 s blip is the intended shock jolt |
+
+| Defect | Status |
+|---|---|
+| Q01 | **fixed** (X10, X11) |
+| Q02 | **fixed** (X12) |
+| Q03 | **fixed** (X13) |
+| Q04, Q05 | open, LOW |
+
+**Approved for production release**: no CRITICAL or HIGH defect, tests
+pass, previews inspected, MP4 validation passes.
