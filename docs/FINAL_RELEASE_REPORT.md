@@ -10,12 +10,12 @@ earlier run.
 |---|---|
 | Release commit (frozen, clean tree) | `e5e83747e166943e05d52c2938dac0ddf02b4e05` |
 | Branch | `claude/optimistic-allen-b2d5fc` |
-| Merged to `main` | **no**: waiting for the repository owner's approval |
+| Merged to `main` | yes, with the owner's approval: PR #1, merge commit `b07b43e` |
 | Story rendered | `last_slice` template ("The Last Slice of Pizza") |
 | QA recommendation | **approved** for production (see `docs/QA_REPORT.md`, "Integration re-test") |
 | Production render | 1,800 frames in 81 s render / 91 s end to end, 4 CPU container, 0 retries |
 | Production MP4 | `youtube_short.mp4`, 16.91 MB, SHA-256 `398ed38eda6088318df0ed806f815c4e9872ad29e82f77944355853fafdbfd98` |
-| GitHub Actions artifact | **not produced** (see "Artifact" below) |
+| GitHub Actions artifact | production run dispatched after the merge (run 51312939347); its result is not recorded here |
 
 ## Output specification, measured (`scripts/qa/validate_render.py --mode production`)
 
@@ -99,14 +99,14 @@ GitHub can dispatch a workflow only from the default branch. Once the owner
 merges the branch to `main`, run **Actions → Generate YouTube Short → Run
 workflow** (mode `production`); it uploads the artifact
 `youtube-shorts-video` (MP4, story, validation, agent board, contact sheet;
-14-day retention). No hosted run is claimed here.
+14-day retention). After the merge, the production run 51312939347 was started; whether it succeeded is not claimed here. Check the run page for the `youtube-shorts-video` artifact.
 
 The validated MP4 from this release was produced in the integration
 container and handed to the owner directly.
 
 ## Branches merged
 
-None. All agents worked on `claude/optimistic-allen-b2d5fc`; there were no
+`claude/optimistic-allen-b2d5fc` → `main` (PR #1, `b07b43e`), approved by the owner. Before that, all agents worked on `claude/optimistic-allen-b2d5fc`; there were no
 other branches to merge, no conflicts and no force-pushes.
 
 ## Remaining limitations
