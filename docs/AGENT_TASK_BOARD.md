@@ -51,8 +51,8 @@ Contract version: SHARED_INTERFACES 1.0. Development branch: `claude/optimistic-
 | D01 | `generate-video.yml` workflow | 6 | R02 | REVIEW_REQUIRED | YAML parses; **never run on GitHub** | df1759e |
 | D02 | `test.yml` installs pytest; `shorts.yml` uses production mode | 6 | — | REVIEW_REQUIRED | YAML parses; never run on GitHub | df1759e |
 | Q01 | Engine test suite (animation, scene, audio, render) | 7 | all | TESTING | 54 new tests in `tests/test_engine_*.py`; full suite 151 passed, 1 skipped, 2 xfail (the bugs below) | df1759e |
-| A06 | **Bug:** held slice jumps ~300 px in one frame at 50.63 s (chew → shock): shock entry 0.1 s drops the IK hold; `lerp_pose` lets `*_reach_w` go negative | 1 | Q01 | NOT_STARTED | xfail `test_engine_scene.py::PropContinuityTest::test_slice_never_teleports`; remove the marker once fixed | df1759e |
-| S04 | **Bug:** `validate()` raises TypeError on a non-numeric `seconds` (timeline.py ~253) instead of reporting it | 2 | Q01 | NOT_STARTED | xfail `test_engine_scene.py::TimelineValidationTest::test_non_numeric_duration_reported` | df1759e |
+| A06 | **Bug:** held slice jumps ~300 px in one frame at 50.63 s (chew → shock): shock entry 0.1 s drops the IK hold; `lerp_pose` lets `*_reach_w` go negative | 1 | Q01 | NOT_STARTED | xfail `test_engine_scene.py::PropContinuityTest::test_slice_never_teleports`; remove the marker once fixed | — |
+| S04 | **Bug:** `validate()` raises TypeError on a non-numeric `seconds` (timeline.py ~253) instead of reporting it | 2 | Q01 | NOT_STARTED | xfail `test_engine_scene.py::TimelineValidationTest::test_non_numeric_duration_reported` | — |
 | I01 | Director rewrite composing all modules | 8 | A*, S*, C*, U*, R01 | REVIEW_REQUIRED | `shorts/director.py`; `make_short.py --mode` | df1759e |
 | I02 | AGENTS.md / README.md / plan status | 8 | I01 | REVIEW_REQUIRED | written by the docs helper; mentions agent files not written yet | df1759e |
 | REL1 | Freeze commit, run the full suite, preview, QA, production render, validate, deliver | 0 | all | NOT_STARTED | the local renders so far used uncommitted code, so they don't count as a release | — |
