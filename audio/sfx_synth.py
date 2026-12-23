@@ -65,6 +65,14 @@ def make(name: str, seed: int = 0) -> np.ndarray:
     if n == "pop":
         t = _t(0.14)
         return _norm(_sweep(1100, 280, 0.14) * np.exp(-t * 32), 0.8)
+    if n in ("step", "step_sneak"):             # one footfall (gait-synced footsteps)
+        sec = 0.12
+        t = _t(sec)
+        f0 = 95 if n == "step" else 185
+        tap = (np.sin(2 * np.pi * f0 * t) * np.exp(-t * (55 if n == "step" else 70))
+               + (0.35 if n == "step" else 0.5) * _bandpass(_noise(len(t), rng), 1200, 5500)
+               * np.exp(-t * 90))
+        return _norm(tap, 0.8 if n == "step" else 0.6)
     if n in ("footstep_sneak", "footsteps"):
         steps, gap, sec = (4, 0.42, 1.8) if n == "footstep_sneak" else (4, 0.5, 2.1)
         out = np.zeros(int(sec * RATE))

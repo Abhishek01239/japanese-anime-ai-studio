@@ -249,6 +249,8 @@ python scripts/validate_video.py output/youtube_short.mp4 --frames 1800 --loudne
 python scripts/validate_short_story.py my_story.json               # schema + timeline checks, pacing
 python scripts/validate_short_story.py --template pizza_heist --timeline events.json
 python scripts/scene_example.py --out output/scene_example          # scene/camera example + layout report
+python scripts/sfx_assets.py validate                               # every sound playable, licences OK
+python scripts/audio_example.py --out output/audio_example          # example mix + measured audio report
 python make_short.py --mode production --template last_slice
 ```
 
@@ -318,6 +320,7 @@ Interactions are physical, in `shorts/choreo.py`:
 - Bites remove pieces and throw crumbs.
 - A drop or a fall while holding something throws the prop on an arc to the floor.
 - Props never teleport.
+- Sounds the story did not write are added from what happens on screen: footsteps on every foot plant, a pop when a hand closes on a prop, a gasp on shock, steam on anger, a boom on a punchline. A story's own `sfx` always win. See `docs/AUDIO.md`.
 - Characters never stand inside furniture: after reaching over a table they step back out. The workflow's framing check runs the layout audit (`shorts/spatial.py`). See `docs/SCENE_CAMERA.md`.
 
 `shorts.timeline.compile_story` rejects stories with these problems:
@@ -361,7 +364,7 @@ always fails the run.
 `.claude/agents/` holds the engineering agents that Claude Code uses when
 someone works on this repo: `master-orchestrator` (Agent 0),
 `animation-engineer` (Agent 1), `story-timeline-engineer` (Agent 2) and
-`scene-camera-engineer` (Agent 3) so far; agents 4–8 are added as their briefs
-are written. The workflow agents load these briefs as their LLM system
+`scene-camera-engineer` (Agent 3) and `audio-engineer` (Agent 4) so far;
+agents 5–8 are added as their briefs are written. The workflow agents load these briefs as their LLM system
 prompts, so both teams follow the same rules. Ownership and contracts:
 `docs/AGENT_ARCHITECTURE.md`, `docs/SHARED_INTERFACES.md`.

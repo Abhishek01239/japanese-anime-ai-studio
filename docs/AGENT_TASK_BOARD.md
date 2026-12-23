@@ -8,7 +8,7 @@ The status column records reality only:
 - `COMPLETED` needs passing tests or a validated render on a recorded commit.
 - Commit is `—` until the work is committed.
 
-Contract version: SHARED_INTERFACES 1.3. Development branch: `claude/optimistic-allen-b2d5fc`.
+Contract version: SHARED_INTERFACES 1.4. Development branch: `claude/optimistic-allen-b2d5fc`.
 
 ## Agents
 
@@ -18,7 +18,7 @@ Contract version: SHARED_INTERFACES 1.3. Development branch: `claude/optimistic-
 | 1 | Animation Engineer | `.claude/agents/animation-engineer.md` | written |
 | 2 | Story and Timeline Engineer | `.claude/agents/story-timeline-engineer.md` | written |
 | 3 | Scene and Camera Engineer | `.claude/agents/scene-camera-engineer.md` | written |
-| 4 | Audio Engineer | `.claude/agents/audio-engineer.md` | waiting for the user's prompt |
+| 4 | Audio Engineer | `.claude/agents/audio-engineer.md` | written |
 | 5 | Rendering Engineer | `.claude/agents/rendering-engineer.md` | waiting for the user's prompt |
 | 6 | DevOps Engineer | `.claude/agents/devops-engineer.md` | waiting for the user's prompt |
 | 7 | QA Engineer | `.claude/agents/qa-engineer.md` | waiting for the user's prompt |
@@ -74,6 +74,14 @@ Contract version: SHARED_INTERFACES 1.3. Development branch: `claude/optimistic-
 | C11 | VFX layers (front / behind / screen) and per-effect scale, rotation, opacity from stories | 3 | C04, X05 | TESTING | `shorts/effects.py` | dbc1bc2 |
 | C12 | Example scene + script (reach, grab, hold, chew, crumbs, shock, zooms, comic VFX) | 3 | C06–C11 | TESTING | `shorts/examples/pizza_table_scene.json`, `scripts/scene_example.py`; preview rendered (349 frames, 23.25 s) | dbc1bc2 |
 | X05 | **Cross-owner edit (by Agent 3, in Agent 2's files):** `VfxEvent.layer`; `_clean` and the schema keep a VFX `anchor, layer, scale, rotation, opacity` | 2 | C11 | REVIEW_REQUIRED | `shorts/timeline.py`, `shorts/skit.py`, `shorts/story_schema.py`, `schemas/story.schema.json` (regenerated) | dbc1bc2 |
+| U04 | **Bug fix:** music went silent after the last ducking sound (sidechain ended with its key) | 4 | U02 | TESTING | `audio/shorts_mixer.py`: full-length silent key base; regression test; last_slice had 10 silent stretches, now none | — |
+| U05 | Manifest v2 (delay, duck, category, source, mix block), strict validation, `validate/missing/fetch/generate/attribution`, `scripts/sfx_assets.py`, `ATTRIBUTION.md` | 4 | U01 | TESTING | `assets/sfx/manifest.json`, `audio/sfx_library.py`; 28 events, all procedural, validate OK | — |
+| U06 | Mixer: configurable ducking keyed by important sounds only with a capped depth, bed volume automation, per-event delay, stems | 4 | U02 | TESTING | `audio/shorts_mixer.py`; measured duck 8.5 dB median (cap 9), automation within 0.6 dB | — |
+| U07 | Mastering that reaches the target: linear loudnorm or gain + 4× oversampled true-peak limiter, verified | 4 | U02 | TESTING | example went −15.4 → −14.1 LUFS; templates −14.0 / −14.0 / −13.9 LUFS, TP ≤ −1.8 dBTP | — |
+| U08 | Timeline cue engine: footsteps on foot plants, actions, prop events, VFX, punchlines; one rule table | 4 | S01, C09 | TESTING | `audio/cues.py`; 13–22 automatic cues per story; steps verified on planted feet | — |
+| U09 | Example audio mix and measured report; tests; docs | 4 | U04–U08 | TESTING | `scripts/audio_example.py`, `audio/analysis.py`, `tests/test_audio_pipeline.py` (23 pass), `docs/AUDIO.md`; sync error ≤ 2.5 ms | — |
+| X06 | **Cross-owner edit (by Agent 4, in Agent 3/8's file):** `Short(auto_cues=True)` appends audio cues and their camera shakes; `soundtrack()` uses the manifest mix block and can write stems | 3 | U08 | REVIEW_REQUIRED | `shorts/director.py` | — |
+| X07 | **Cross-owner edit (by Agent 4, in the orchestrator's file):** the workflow audio check runs `SfxLibrary.validate()` and reports automatic cues | 0 | U05 | REVIEW_REQUIRED | `agents/team.py` | — |
 | A11 | Sit pose (characters at a table stand today) | 1 | — | NOT_STARTED | requested by Agent 2 for table scenes | — |
 | I01 | Director rewrite composing all modules | 8 | A*, S*, C*, U*, R01 | REVIEW_REQUIRED | `shorts/director.py`; `make_short.py --mode` | df1759e |
 | I02 | AGENTS.md / README.md / plan status | 8 | I01 | REVIEW_REQUIRED | written by the docs helper; mentions agent files not written yet | df1759e |
@@ -106,3 +114,12 @@ Contract version: SHARED_INTERFACES 1.3. Development branch: `claude/optimistic-
 - **Evidence:** `tests/test_scene_camera.py` 31 pass; full suite passes; local previews of all 3 templates and the state showcase pass every workflow agent; layout audit: 0 furniture-overlap frames (was 783 / 1006 / 711), min gap 483–515 px, feet within 12 px of the floor.
 - **Outside my files:** X05 (timeline / skit / schema VFX fields), listed for Agent 2. Reviewed X02 (captions).
 - **Not done:** no sit pose (A11); the audit samples at 10 fps.
+
+### Agent 4: Audio Engineer and FFmpeg Sound Designer
+
+- **Built:** manifest v2 with strict validation, asset validator, CC0-only fetch, procedural fallback generation and attribution (U05); configurable ducking, automation, delays, stems (U06); mastering that reliably reaches −14 LUFS (U07); timeline cue engine (U08); example mix with a measured report, tests and docs (U09); brief `.claude/agents/audio-engineer.md`.
+- **Fixed:** the music stopped after the last ducking sound in every earlier render (U04).
+- **Contract:** SHARED_INTERFACES 1.3 → 1.4.
+- **Evidence:** `tests/test_audio_pipeline.py` 23 pass; full suite passes; local previews of all 3 templates and the state showcase pass every workflow agent (final AAC −13.9 to −14.1 LUFS).
+- **Outside my files:** X06 (director wiring), X07 (workflow audio check).
+- **Not done:** no CC0 recordings or download sources configured (every sound is procedural); cue offsets are per-action constants, not measured from the pose.

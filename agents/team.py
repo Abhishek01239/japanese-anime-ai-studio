@@ -207,9 +207,13 @@ def scene_check(task, short, fps: int = 10):
 
 
 def audio_check(task, short):
-    """Agent 4: every sound event resolves (file, approved download or procedural fallback)."""
+    """Agent 4: the SFX library validates, every sound event resolves (file, approved
+    download or procedural fallback), and the automatic cues are reported."""
     from audio.sfx_library import SfxLibrary
     lib = SfxLibrary()
+    rep = lib.validate()
+    task.problems.extend(f"sfx library: {p}" for p in rep["problems"])
+    task.report["auto cues"] = len(short.cue_sheet.entries) if getattr(short, "cue_sheet", None) else 0
     origins = {}
     for ev in short.tl.sounds:
         try:

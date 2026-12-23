@@ -1,11 +1,13 @@
 # Shared interfaces
 
-Contract version **1.3**, written from the code as it is now. Every agent
+Contract version **1.4**, written from the code as it is now. Every agent
 codes against these definitions. Only the orchestrator changes them: edit
 this file, bump the version, list the affected modules, and add follow-up
 tasks to `AGENT_TASK_BOARD.md`.
 
 Changes in 1.1 (Agent 1): `ik.two_bone(..., min_angle=12)` joint limit; transition blend time is derived from limb travel (`Performer._blend_for`); carrying hands keep `hold_at` through non-IK states; blinks are fully shut for ≥ 0.07 s. Affects: `shorts/choreo.py` (it now passes `hold_at`/`side` on walk and hold beats while carrying).
+
+Changes in 1.4 (Agent 4): manifest v2 (`delay`, `duck`, `category`, `source` per event; a `mix` block for music level, ducking and loudness); `SfxLibrary.validate / missing / generate_fallbacks / fetch / attribution / mix_config`; mixer `DuckConfig` (key bus = ducking SFX + dialogue, depth capped), `Bed.automation`, stems, and a master stage that falls back from linear loudnorm to gain + an oversampled true-peak limiter; `audio/cues.py` adds timeline-driven sounds (foot plants, actions, props, effects, punchlines) after choreography, with matching camera shakes. **Fixed:** the music stopped after the last ducking sound (the sidechain ended with its key). Affects: `shorts/director.py` (`auto_cues=True`, `cue_sheet`, `soundtrack(stems_dir=)`), `agents/team.py` (audio check validates the library).
 
 Changes in 1.3 (Agent 3): frames are built as a `SceneGraph` of `SceneNode`s (transform + opacity, world or screen space) instead of a flat `DrawList`; layer 1 now holds animated decorations (`shorts/decor.py`); `Stage.obstacles` makes furniture collision-aware; `shorts/spatial.audit` is the layout check; props have `PropSpec` metadata (grip point, verbs, held angle), a rest `rotation`, `PropWorld.interact(verb, ...)` and `phase()`; food eaten up is consumed; the camera has `CameraKey` keyframes, micro shake, face protection and distance-aware smooth transitions (0.42–1.0 s); `VfxEvent.layer` (front / behind / screen) and stories may set a VFX `anchor, scale, rotation, opacity, layer`. Affects: `shorts/timeline.py` (VfxEvent.layer), `shorts/skit.py` and `shorts/story_schema.py` (VFX fields kept), `agents/team.py` (the framing check runs the layout audit).
 
@@ -233,16 +235,27 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
 
 ## 10. Audio events
 
-- **Event names** are the keys of `assets/sfx/manifest.json` `events`:
+`assets/sfx/manifest.json`, `audio/sfx_library.py`, `audio/shorts_mixer.py`, `audio/cues.py`, `audio/analysis.py`
+
+- **Event names** are the keys of the manifest's `events`:
   - required: whoosh, pop, footstep_sneak, munch, vine_boom, record_scratch, anger_steam, sad_trombone, impact, jump, fall, notification, laughter, transition
+  - single footfalls (automatic footsteps): step, step_sneak
   - extra and legacy: suspense, footsteps, slurp, crash, gasp, drumroll, click, snore, boing, thud, ding, laugh
-- **Manifest entry:** `path, volume, speed, start_offset, pitch_variation` (± semitones), `fallback` (`procedural:<name>` or `event:<name>`), `license, description`, and an optional `download {url, sha256, license, source}`.
-- **`SfxLibrary.resolve(name) → Resolved(name, file, entry, origin)`**, where origin is `manifest | asset_dir | download | procedural`. `music(mood, seed) → (loop file, volume dB)`.
+- **Manifest entry:** `path, volume, speed, delay` (s added to every trigger), `start_offset, pitch_variation` (± semitones, seeded), `duck` (pushes the music down), `category`, `fallback` (`procedural:<name>` or `event:<name>`), `license, source, description`, and an optional `download {url, sha256, license, source}`. Unknown fields, negative times, bad fallbacks and fallback loops are rejected.
+- **Mix block:** `music_db` (−20; keep −18…−22), `music_fade`, `duck {enabled, threshold, ratio, attack_ms, release_ms, max_depth_db}`, `voice_gain`, `target_lufs` (−14), `true_peak_db` (−1.5), `lra`, `tolerance_lu`.
+- **`SfxLibrary`:**
+  - `resolve(name) → Resolved(name, file, entry, origin)`, where origin is `manifest | asset_dir | download | procedural`
+  - `music(mood, seed) → (loop file, volume dB)`; `mix_config()`
+  - `validate() → {ok, problems, warnings, events}`, `missing()`, `generate_fallbacks()`, `fetch()` (approved CC0 downloads only), `attribution()` (markdown)
+  - CLI: `scripts/sfx_assets.py validate|missing|fetch|generate|attribution|all`
 - **Mixer** (`audio/shorts_mixer.py`):
-  - inputs: `Trigger(file, t, volume, speed, offset)` and `Bed(file, start, end, volume_db, fade)`
-  - `mix(triggers, voices, beds, duration, out_wav, work)` writes 48 kHz stereo PCM, normalized with two-pass loudnorm (I −14, TP −1.5, LRA 11) and returns stats
-  - `triggers_from_events(sounds, library, seed)` turns sound events into triggers
-  - the music is ducked under the SFX and voice bus with `sidechaincompress`
+  - inputs: `Trigger(file, t, volume, speed, offset, duck, name)` and `Bed(file, start, end, volume_db, fade, automation=[(t, dB)])`
+  - `mix(triggers, voices, beds, duration, out_wav, work, mix_cfg=None, stems_dir=None)` writes 48 kHz stereo PCM of exactly `duration` and returns `{method, measured, rounds, final{integrated, true_peak, lra}, duck, ...}`; with `stems_dir` it also writes `music.wav` (ducked) and `fx.wav`
+  - ducking: `sidechaincompress` keyed by the SFX with `duck: true` plus all dialogue; the depth never exceeds `max_depth_db` (set through the filter's `mix`)
+  - mastering: linear two-pass loudnorm when the range and the peak allow, else exact gain + a 4× oversampled limiter, measured again until within `tolerance_lu`
+  - `triggers_from_events(sounds, library, seed)`; helpers `loudness`, `measure`, `silences`, `probe_duration`
+- **Cues** (`audio/cues.py`): `build_cues(tl, performers, world, stage, duration) → CueSheet` with `entries` (`CueEntry(name, t, volume, reason, who)`) and `events()`. The rule tables `ACTION_CUES`, `STEP_CUES`, `PROP_CUES`, `VFX_CUES` and `PUNCHLINE_CUE` hold every automatic sound and its offset. Footsteps fall on foot plants (every half stride of travel). A cue is skipped near an existing sound of the same family (`FAMILY`, 0.35 s; 0.6 s for punchline booms). `Short(..., auto_cues=True)` appends them to `tl.sounds`; `Short.cue_sheet` keeps the reasons.
+- **Measurements** (`audio/analysis.py`): `read`, `window_db`, `duck_depths`, `onset`, `level_report`.
 
 ## 11. Rendering interface
 

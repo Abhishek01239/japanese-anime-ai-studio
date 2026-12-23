@@ -1,7 +1,8 @@
 """Sound-effect library: manifest, asset validation and the fallback chain.
 
 `assets/sfx/manifest.json` lists every sound event (name → path, volume,
-speed, start offset, pitch variation, fallback, licence). `resolve(name)`
+speed, delay, start offset, pitch variation, ducking, category, fallback,
+licence and source) and the mix settings (music level, ducking, loudness). `resolve(name)`
 finds a playable file for an event in this order:
 
 1. the manifest path, if the file exists and ffprobe reads it as audio;
@@ -33,6 +34,16 @@ from audio import sfx_synth
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "assets" / "sfx" / "manifest.json"
 EXTS = (".wav", ".ogg", ".flac", ".mp3")
+REQUIRED_EVENTS = ("whoosh", "pop", "footstep_sneak", "munch", "vine_boom", "record_scratch",
+                   "anger_steam", "sad_trombone", "impact", "jump", "fall", "notification",
+                   "laughter", "transition")
+EVENT_KEYS = {"path", "volume", "speed", "delay", "start_offset", "pitch_variation", "duck",
+              "category", "fallback", "license", "source", "description", "download"}
+DEFAULT_MIX = {"music_db": -20.0, "music_fade": 0.6,
+               "duck": {"enabled": True, "threshold": 0.03, "ratio": 8.0, "attack_ms": 15,
+                        "release_ms": 350, "max_depth_db": 9.0},
+               "voice_gain": 1.4, "target_lufs": -14.0, "true_peak_db": -1.5, "lra": 11.0,
+               "tolerance_lu": 0.5}
 
 
 @dataclass
@@ -41,10 +52,14 @@ class SfxEntry:
     path: str = ""
     volume: float = 1.0
     speed: float = 1.0
-    start_offset: float = 0.0
+    delay: float = 0.0                 # seconds added to every trigger of this event
+    start_offset: float = 0.0          # seconds trimmed from the start of the file
     pitch_variation: float = 0.0       # semitones, ± (random per trigger, seeded)
+    duck: bool = True                  # this sound pushes the music down
+    category: str = "other"
     fallback: str = ""
     license: str = ""
+    source: str = ""
     download: dict = field(default_factory=dict)
     description: str = ""
 
@@ -98,10 +113,49 @@ class SfxLibrary:
         for name, e in data["events"].items():
             if not isinstance(e, dict):
                 raise ManifestError(f"SFX event {name!r} must be an object")
+            unknown = set(e) - EVENT_KEYS
+            if unknown:
+                raise ManifestError(f"SFX event {name!r}: unknown field(s) {sorted(unknown)}")
             for key in ("volume", "speed"):
                 if key in e and (not isinstance(e[key], (int, float)) or e[key] <= 0):
                     raise ManifestError(f"SFX event {name!r}: {key} must be a positive number")
+            for key in ("delay", "start_offset"):
+                if key in e and (not isinstance(e[key], (int, float)) or e[key] < 0):
+                    raise ManifestError(f"SFX event {name!r}: {key} must be a number >= 0")
+            pv = e.get("pitch_variation", 0)
+            if not isinstance(pv, (int, float)) or not 0 <= pv <= 12:
+                raise ManifestError(f"SFX event {name!r}: pitch_variation must be 0-12 semitones")
+            if "duck" in e and not isinstance(e["duck"], bool):
+                raise ManifestError(f"SFX event {name!r}: duck must be true or false")
+            fb = e.get("fallback", "")
+            if fb and not (fb.startswith("procedural:") or fb.startswith("event:")):
+                raise ManifestError(f"SFX event {name!r}: fallback must be procedural:<name> or event:<name>")
+            if fb.startswith("event:") and fb.split(":", 1)[1] not in data["events"]:
+                raise ManifestError(f"SFX event {name!r}: fallback names an unknown event")
+            if "download" in e and not isinstance(e["download"], dict):
+                raise ManifestError(f"SFX event {name!r}: download must be an object")
+        self._check_cycles(data["events"])
         return data
+
+    @staticmethod
+    def _check_cycles(events: dict):
+        for name in events:
+            seen, cur = {name}, name
+            while (events.get(cur, {}).get("fallback") or "").startswith("event:"):
+                cur = events[cur]["fallback"].split(":", 1)[1]
+                if cur in seen:
+                    raise ManifestError(f"SFX event {name!r}: fallback loop through {cur!r}")
+                seen.add(cur)
+
+    def mix_config(self) -> dict:
+        """The manifest's mix settings over the defaults (music level, ducking, loudness)."""
+        cfg = json.loads(json.dumps(DEFAULT_MIX))
+        for k, v in (self.data.get("mix") or {}).items():
+            if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+                cfg[k].update(v)
+            else:
+                cfg[k] = v
+        return cfg
 
     def names(self) -> list[str]:
         return sorted(self.entries)
@@ -202,3 +256,104 @@ class SfxLibrary:
     def report(self) -> dict:
         """{event: origin} for every manifest event (resolves them all)."""
         return {n: self.resolve(n).origin for n in self.names()}
+
+    # -- validation and attribution ----------------------------------------------------
+    def missing(self) -> list[str]:
+        """Events whose own recorded file (manifest path or asset dir) is absent or unreadable."""
+        out = []
+        for n in self.names():
+            e = self.entry(n)
+            if (e.fallback or "").startswith("event:"):
+                continue
+            p = self.root / e.path if e.path else None
+            found = p is not None and p.exists() and probe_audio(p)
+            if not found:
+                found = any((self.root / d / f"{n}{x}").exists() for d in self.data.get("asset_dirs", [])
+                            for x in EXTS)
+            if not found:
+                out.append(n)
+        return out
+
+    def validate(self) -> dict:
+        """Check the whole library: required events, every event playable, licences.
+
+        Returns {"ok", "problems", "warnings", "events": {name: {origin, file, license}}}.
+        A missing recorded file is only a warning (the fallback plays); an event that
+        resolves to nothing playable, or a recorded file without an allowed licence, is
+        a problem."""
+        problems, warnings, events = [], [], {}
+        for n in REQUIRED_EVENTS:
+            if n not in self.entries:
+                problems.append(f"required event {n!r} is not in the manifest")
+        allowed = set(self.data.get("allowed_licenses", []))
+        for n in self.names():
+            try:
+                r = self.resolve(n)
+            except Exception as ex:  # noqa: BLE001
+                problems.append(f"{n}: cannot resolve ({ex})")
+                continue
+            if not probe_audio(r.file):
+                problems.append(f"{n}: {r.file} is not playable audio")
+            lic = r.entry.license
+            if r.origin in ("manifest", "asset_dir") and lic not in allowed:
+                problems.append(f"{n}: recorded file {r.file.name} has licence {lic!r}, "
+                                f"not one of {sorted(allowed)}")
+            if r.origin == "procedural" and not (r.entry.fallback or "").startswith("event:"):
+                warnings.append(f"{n}: no recorded file, using the procedural sound")
+            events[n] = {"origin": r.origin, "file": str(r.file), "license":
+                         "procedural (no licence needed)" if r.origin == "procedural" else lic,
+                         "source": r.entry.source}
+        return {"ok": not problems, "problems": problems, "warnings": warnings, "events": events}
+
+    def generate_fallbacks(self) -> list[str]:
+        """Write the procedural sound of every event without a recorded file. Returns names."""
+        made = []
+        for n in self.missing():
+            fb = self.entry(n).fallback or f"procedural:{n}"
+            synth = fb.split(":", 1)[1] if fb.startswith("procedural:") else n
+            self._procedural(synth)
+            made.append(n)
+        return made
+
+    def fetch(self) -> dict:
+        """Download every configured, approved CC0 asset that is not on disk yet."""
+        out = {}
+        for n in self.names():
+            e = self.entry(n)
+            if not e.download:
+                continue
+            p = self.root / e.path if e.path else None
+            if p is not None and p.exists() and probe_audio(p):
+                out[n] = "present"
+                continue
+            out[n] = "downloaded" if self._download(e) is not None else "refused or failed"
+        return out
+
+    def attribution(self) -> str:
+        """Markdown attribution for every sound and music bed, from the manifest and
+        the download provenance."""
+        prov_p = self.cache / "provenance.json"
+        prov = json.loads(prov_p.read_text()) if prov_p.exists() else {}
+        rows = ["# Sound attribution", "",
+                "Generated by `python scripts/sfx_assets.py attribution` from "
+                "`assets/sfx/manifest.json`. Only CC0-1.0 and public-domain recordings are "
+                "allowed; procedural sounds are synthesised by `audio/sfx_synth.py` and need "
+                "no licence.", "",
+                "| Event | Plays | Licence | Source |", "|---|---|---|---|"]
+        for n in self.names():
+            r = self.resolve(n)
+            e = r.entry
+            if n in prov:
+                lic, src = prov[n]["license"], f"{prov[n]['source'] or prov[n]['url']} (fetched {prov[n]['fetched']})"
+            elif r.origin == "procedural":
+                lic, src = "none needed", e.source or "procedural: audio/sfx_synth.py"
+            else:
+                lic, src = e.license, e.source
+            rows.append(f"| {n} | {r.origin} | {lic} | {src} |")
+        rows += ["", "| Music | Plays | Licence |", "|---|---|---|"]
+        for mood, cfg in sorted((self.data.get("music") or {}).items()):
+            p = self.root / cfg.get("path", "") if cfg.get("path") else None
+            have = p is not None and p.exists()
+            rows.append(f"| {mood} | {'file' if have else 'procedural loop'} | "
+                        f"{cfg.get('license', '') if have else 'none needed'} |")
+        return "\n".join(rows) + "\n"

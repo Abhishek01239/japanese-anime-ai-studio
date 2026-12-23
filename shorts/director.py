@@ -26,7 +26,7 @@ from animation.rig2d.design import Design
 from animation.rig2d.rig import vec, add
 from animation.rig2d.stage import voice_envelope
 from animation.rig2d.stick import StickFigure
-from shorts.camera import CameraKey, CameraPath
+from shorts.camera import CameraKey, CameraPath, ShakeTrigger
 from shorts.captions import BubbleRenderer, CaptionRenderer, caption_typeface, TOP_SAFE
 from shorts.choreo import Choreographer
 from shorts.decor import Decor
@@ -52,7 +52,7 @@ class Short:
     def __init__(self, skit: dict, settings=None, work_dir: str | Path = ".",
                  width: int = 1080, height: int = 1920, fps: int = 30, voices: bool = True,
                  mode: str = "production", duration_range: tuple | None = None, log=print,
-                 camera_keys: list | None = None):
+                 camera_keys: list | None = None, auto_cues: bool = True):
         from shorts.skit import _clean
         self.skit = _clean(skit)
         self.s, self.log = settings, log
@@ -92,6 +92,14 @@ class Short:
         self.tl.vfx = self.tl.vfx + ch.cues.vfx
         self.camera = CameraPath(self.tl, self.stage, self._char_box, self._positions, self.seed)
         self.camera.shakes = ch.cues.shakes
+        self.cue_sheet = None
+        if auto_cues:                       # timeline-driven sounds (audio/cues.py)
+            from audio.cues import SHAKE_ON, build_cues
+            self.cue_sheet = build_cues(self.tl, self.performers, self.world, self.stage,
+                                        self.duration)
+            self.tl.sounds = sorted(self.tl.sounds + self.cue_sheet.events(), key=lambda s: s.t)
+            self.camera.shakes = self.camera.shakes + [
+                ShakeTrigger(e.t, SHAKE_ON[e.name]) for e in self.cue_sheet.entries if e.name in SHAKE_ON]
         self.camera.extent = self._extent
         self.camera.head = self._head
         self.camera.keys = [k if isinstance(k, CameraKey) else CameraKey(**k) for k in (camera_keys or [])]
@@ -388,24 +396,27 @@ class Short:
         return self.build_graph(t)[0].order()
 
     # -- sound -----------------------------------------------------------------------
-    def soundtrack(self, path, library=None) -> dict:
+    def soundtrack(self, path, library=None, stems_dir=None) -> dict:
         from audio import shorts_mixer as M
         from audio.sfx_library import SfxLibrary
         lib = library or SfxLibrary(log=self.log)
+        cfg = lib.mix_config()
         triggers = M.triggers_from_events(self.tl.sounds, lib, seed=self.seed)
-        voices = [M.Trigger(Path(ln.wav), ln.start, 1.4) for ln in self.tl.lines
-                  if ln.wav and Path(ln.wav).exists()]
+        voices = [M.Trigger(Path(ln.wav), ln.start, float(cfg["voice_gain"]), name="voice")
+                  for ln in self.tl.lines if ln.wav and Path(ln.wav).exists()]
         beds = []
-        cfg = self.tl.music or {}
-        spec = cfg.get("beds") or [{"mood": cfg.get("mood", "funny"), "start": 0, "end": self.duration}]
+        mus = self.tl.music or {}
+        spec = mus.get("beds") or [{"mood": mus.get("mood", "funny"), "start": 0, "end": self.duration}]
         for k, bd in enumerate(spec):
             f, vol = lib.music(bd.get("mood", "funny"), self.seed + k)
             a = max(0.0, float(bd.get("start", 0)))
             b = min(self.duration, float(bd.get("end", self.duration)))
             if b - a > 0.3:
-                beds.append(M.Bed(f, a, b, float(bd.get("volume_db", vol)), 0.6))
-        stats = M.mix(triggers, voices, beds, self.duration, path, self.work / "audio")
+                beds.append(M.Bed(f, a, b, float(bd.get("volume_db", vol)), float(cfg["music_fade"])))
+        stats = M.mix(triggers, voices, beds, self.duration, path, self.work / "audio", cfg,
+                      stems_dir=stems_dir)
         stats["sfx_origins"] = {s.name: lib.resolve(s.name).origin for s in self.tl.sounds}
+        stats["auto_cues"] = len(self.cue_sheet.entries) if self.cue_sheet else 0
         return stats
 
     def render(self, out_path, workers: int | None = None, **kw) -> Path:
