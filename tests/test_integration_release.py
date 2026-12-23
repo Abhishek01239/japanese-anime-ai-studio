@@ -137,3 +137,31 @@ def test_wide_extent_is_continuous(shorts):
             if prev:
                 assert abs(e[0] - prev[0]) < 80 and abs(e[1] - prev[1]) < 80   # a snap is 150-400
             prev = e
+
+
+# ----------------------------------------------------------------------------- X15: spoken lines still fit 55-60 s
+# Line lengths Kokoro produced for last_slice on the CI runner and locally; with
+# them the fitted story used to stop 0.01 s past 60 s (GitHub run 51316418636).
+KOKORO_LAST_SLICE = {(4, "Max"): 1.3, (5, "Zoe"): 1.279, (7, "Max"): 1.404, (9, "Zoe"): 1.055,
+                     (11, "Zoe"): 1.673, (14, "Zoe"): 1.647, (21, "Zoe"): 1.141}
+
+
+def test_voiced_story_fits_production_length():
+    from shorts.skit import _clean
+    from shorts.stories import template
+    from shorts.timeline import compile_story
+    skit = _clean(template("last_slice"))
+    lines = {k: {"seconds": v, "wav": "", "text": ""} for k, v in KOKORO_LAST_SLICE.items()}
+    tl = compile_story(skit, 30, lines, "production")      # raises TimelineError if invalid
+    assert 55.0 <= tl.duration <= 60.0 and tl.frames == 1800
+    for (bi, _), ln in zip(sorted(KOKORO_LAST_SLICE), tl.lines):   # each line ends inside its beat
+        assert tl.beats[bi]["start"] <= ln.start and ln.end <= tl.beats[bi]["end"]
+
+
+def test_fit_duration_trims_rounding_leftover():
+    from shorts.timeline import fit_duration
+    beats = [{"seconds": 2.0, "timing": ["hold"]}] + [{"seconds": 2.0} for _ in range(28)] \
+        + [{"seconds": 2.01}]
+    total = fit_duration(beats, {1: 2.0, 2: 2.0}, 55.0, 60.0, 60.0)
+    assert 59.99 <= total <= 60.0 + 1e-9                  # compile_story rounds to 6 decimals
+    assert beats[0]["seconds"] == 2.0 and beats[1]["seconds"] >= 2.0     # hold and voice kept

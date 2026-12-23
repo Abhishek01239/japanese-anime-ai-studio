@@ -17,6 +17,8 @@ indices. `validate()` reports every problem at once.
 """
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass, field
 
 PRODUCTION_RANGE = (55.0, 60.0)
@@ -287,7 +289,40 @@ def fit_duration(beats: list, voice_need: dict | None, lo: float, hi: float,
         total = time_beats(beats, voice_need)
         if lo <= total <= hi:
             break
+    if not lo <= total <= hi:
+        total = _trim_to(beats, voice_need, min(max(target, lo), hi))
     return total
+
+
+def _trim_to(beats: list, voice_need: dict, goal: float) -> float:
+    """Exact last step of fit_duration: share what is left over (at most 2 % of
+    the length; often a few hundredths of a second that rounding to 3 decimals
+    cannot remove, e.g. when spoken lines push a story just past 60 s) among the
+    beats that still have slack. Shrinking takes it from beats above their voice
+    need and 0.4 s, never from comedic holds; stretching never touches fast beats."""
+    total = time_beats(beats, voice_need)
+    diff = goal - total
+    if abs(diff) > 0.02 * total:    # only a rounding leftover; big gaps keep fit_duration's limits
+        return total
+    if diff < 0:
+        slack = {bi: b["seconds"] - max(voice_need.get(bi, 0.0), 0.4)
+                 for bi, b in enumerate(beats) if "hold" not in _timing(b)}
+    else:
+        slack = {bi: b["seconds"] for bi, b in enumerate(beats) if "fast" not in _timing(b)}
+    slack = {bi: s for bi, s in slack.items() if s > 1e-6}
+    room = sum(slack.values())
+    if room <= 0:
+        return total
+    share = max(-1.0, diff / room) if diff < 0 else diff / room
+    snap = math.floor if diff < 0 else math.ceil    # whole ms, never past the goal's side
+    for bi, s in slack.items():
+        beats[bi]["seconds"] = snap((beats[bi]["seconds"] + s * share) * 1000 + 1e-6 * (diff < 0)
+                                    - 1e-6 * (diff > 0)) / 1000
+    left = math.floor((goal - time_beats(beats, voice_need)) * 1000 + 1e-6) / 1000
+    if left > 0:                                    # the ms the rounding gave away
+        big = max(slack, key=lambda bi: beats[bi]["seconds"])
+        beats[big]["seconds"] += left
+    return time_beats(beats, voice_need)
 
 
 def word_timings(text: str, start: float, end: float, style: str,
