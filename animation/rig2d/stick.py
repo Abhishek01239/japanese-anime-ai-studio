@@ -28,6 +28,45 @@ def white():
     return fill((252, 252, 250))
 
 
+def bend(a, b, c, n=14, soft=0.85):
+    """Points along a smooth curve from a to c that passes (almost) through b:
+    a rubber-hose limb instead of two straight sticks with a sharp joint."""
+    ctrl = (b[0] * 2 - (a[0] + c[0]) / 2, b[1] * 2 - (a[1] + c[1]) / 2)
+    ctrl = (b[0] + (ctrl[0] - b[0]) * soft, b[1] + (ctrl[1] - b[1]) * soft)
+    pts = []
+    for i in range(n + 1):
+        u = i / n
+        pts.append(((1 - u) ** 2 * a[0] + 2 * (1 - u) * u * ctrl[0] + u * u * c[0],
+                    (1 - u) ** 2 * a[1] + 2 * (1 - u) * u * ctrl[1] + u * u * c[1]))
+    return pts
+
+
+def ribbon(canvas, pts, w0, w1, color=INK):
+    """Filled ink stroke whose width tapers from w0 to w1 (brush-like line)."""
+    n = len(pts)
+    left, right = [], []
+    for i, (x, y) in enumerate(pts):
+        a = pts[max(0, i - 1)]
+        b = pts[min(n - 1, i + 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        d = math.hypot(dx, dy) or 1.0
+        w = (w0 + (w1 - w0) * i / (n - 1)) / 2
+        nx, ny = -dy / d * w, dx / d * w
+        left.append((x + nx, y + ny))
+        right.append((x - nx, y - ny))
+    path = skia.Path()
+    path.moveTo(*left[0])
+    for pt in left[1:]:
+        path.lineTo(*pt)
+    for pt in reversed(right):
+        path.lineTo(*pt)
+    path.close()
+    paint = fill(color)
+    canvas.drawPath(path, paint)
+    canvas.drawCircle(*pts[0], w0 / 2, paint)
+    canvas.drawCircle(*pts[-1], w1 / 2, paint)
+
+
 class StickFigure(Character):
     def __init__(self, design, props: dict | None = None, look: str = ""):
         super().__init__(design, thigh=185, shin=175, torso=250, neck=10, head_r=150,
@@ -37,6 +76,8 @@ class StickFigure(Character):
         look = (look or "").lower()
         self.look = {k for k in ("glasses", "tie", "cap", "bow", "long hair", "beard", "apron")
                      if k in look}
+        self.boil = 0                   # changes a few times a second: hand-drawn line wobble
+        self.hair_swing = 0.0           # -1..1, hair strands trailing behind motion
 
     @property
     def standing_height(self) -> float:
@@ -50,8 +91,9 @@ class StickFigure(Character):
             self._arm(canvas, j, far, p)
         for s in order:
             self._leg(canvas, j, s)
-        body = poly_path([j["pelvis"], j["neck_base"]], close=False)
-        canvas.drawPath(body, ink(LINE * 1.05))
+        pel, neck = j["pelvis"], j["neck_base"]
+        mid = ((pel[0] + neck[0]) / 2 + j["lean"] * 0.6 + self._jit(5), (pel[1] + neck[1]) / 2)
+        ribbon(canvas, bend(pel, mid, neck, 10), LINE * 1.15, LINE * 0.95)
         self._body_extras(canvas, j)
         self._head(canvas, j, p)
         for s in order:
@@ -78,17 +120,33 @@ class StickFigure(Character):
             canvas.drawPath(tie, ink(5))
         canvas.restore()
 
+    def _jit(self, amount=2.0, k=0):
+        """Tiny steady wobble that changes with `boil` (hand-drawn lines 'boil')."""
+        if not self.boil:
+            return 0.0
+        h = math.sin((self.boil * 12.9898 + k * 78.233)) * 43758.5453
+        return (h - math.floor(h) - 0.5) * 2 * amount
+
     def _leg(self, canvas, j, s):
         hip, knee, ankle = j["pelvis"], j[f"{s}_knee"], j[f"{s}_ankle"]
-        canvas.drawPath(poly_path([hip, knee, ankle], close=False), ink())
+        knee = (knee[0] + self._jit(2.5, 1 if s == "l" else 2), knee[1])
+        ribbon(canvas, bend(hip, knee, ankle), LINE * 1.05, LINE * 0.85)
+        # shoe: flat on the ground, toe pointing where the body faces
         toe = 1 if j["far"] >= 0 else -1
-        canvas.drawOval(skia.Rect(ankle[0] - 22 + toe * 10, ankle[1] - 10,
-                                  ankle[0] + 22 + toe * 10, ankle[1] + 12), fill(INK))
+        tilt = max(-25.0, min(25.0, (j[f"{s}_shin_a"] or 0) * 0.35)) * (1 if toe > 0 else -1)
+        canvas.save()
+        canvas.translate(*ankle)
+        canvas.rotate(-tilt if ankle[1] < self.thigh + self.shin - 4 else 0)
+        shoe = skia.Path()
+        shoe.addRRect(skia.RRect.MakeRectXY(skia.Rect(-16 + toe * 4, -12, 16 + toe * 30, 12), 12, 12))
+        canvas.drawPath(shoe, fill(INK))
+        canvas.restore()
 
     def _arm(self, canvas, j, s, p):
         sh, el, wr = j["neck_base"], j[f"{s}_elbow"], j[f"{s}_wrist"]
         sh = add(sh, rot((0, 30), j["lean"]))
-        canvas.drawPath(poly_path([sh, el, wr], close=False), ink(LINE * 0.9))
+        el = (el[0] + self._jit(2.5, 3 if s == "l" else 4), el[1])
+        ribbon(canvas, bend(sh, el, wr), LINE * 0.95, LINE * 0.75)
         prop = self.props.get(s)
         if prop:
             self._prop(canvas, wr, j[f"{s}_fore_a"], prop, s)
@@ -170,6 +228,8 @@ class StickFigure(Character):
         canvas.save()
         canvas.translate(*j["head"])
         canvas.rotate(j["head_a"])
+        sq = max(0.9, min(1.1, p.squash))
+        canvas.scale(1 / math.sqrt(sq), sq)          # squash & stretch with the body
         t = max(-1.0, min(1.0, p.turn + p.look))
         # a few hair strands on top
         up = self.hair_up
@@ -178,8 +238,9 @@ class StickFigure(Character):
                 continue
             base = (R * (dx + t * 0.12), -R * 0.98)
             L = R * (0.2 + 0.35 * up)
-            tip = add(base, vec(180 + a * (1 + up), L))
-            ctrl = add(base, vec(180 + a * (1 + up) - 30 * (1 - up), L * 0.6))
+            swing = self.hair_swing * 35 * (1 - 0.6 * up)
+            tip = add(base, vec(180 + a * (1 + up) + swing, L))
+            ctrl = add(base, vec(180 + a * (1 + up) - 30 * (1 - up) + swing * 0.4, L * 0.6))
             path = skia.Path()
             path.moveTo(*base)
             path.quadTo(*ctrl, *tip)
@@ -193,6 +254,19 @@ class StickFigure(Character):
             hair.close()
             canvas.drawPath(hair, fill(INK))
         canvas.drawCircle(0, 0, R, white())
+        # soft cel shade on the side away from the light, and a small rim of light
+        canvas.save()
+        clip = skia.Path()
+        clip.addCircle(0, 0, R)
+        canvas.clipPath(clip, doAntiAlias=True)
+        shade = skia.Path()
+        shade.addCircle(-R * 0.22 - t * R * 0.1, -R * 0.2, R * 1.08)
+        outer = skia.Path()
+        outer.addCircle(0, 0, R * 1.2)
+        crescent = skia.Op(outer, shade, skia.PathOp.kDifference_PathOp)
+        if crescent is not None:
+            canvas.drawPath(crescent, fill((214, 216, 228), 150))
+        canvas.restore()
         canvas.drawCircle(0, 0, R, ink(9))
         if "long hair" in self.look:
             fringe = skia.Path()

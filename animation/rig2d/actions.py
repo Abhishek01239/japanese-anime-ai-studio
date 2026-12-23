@@ -175,6 +175,12 @@ def travel(t: float, T: float, ramp: float = 0.3) -> float:
     return 0.5 * v * r + v * (t - r)
 
 
+def back_out(x: float, k: float = 1.3) -> float:
+    """0..1 with a small overshoot past 1 near the end (about 6% for k=1.3)."""
+    x = max(0.0, min(1.0, x)) - 1
+    return 1 + x * x * ((k + 1) * x + k)
+
+
 def ease(x: float) -> float:
     x = max(0.0, min(1.0, x))
     return x * x * (3 - 2 * x)
@@ -463,8 +469,12 @@ class Performer:
         p = self.action_pose(b.action, t, b)
         if i > 0 and t - b.start < self.blend:
             prev = self.beats[i - 1]
-            w = ease((t - b.start) / self.blend)
+            # ease out with a little overshoot: limbs settle like they have weight
+            w = back_out((t - b.start) / self.blend)
             p = lerp_pose(self.action_pose(prev.action, t, prev), p, w)
+            p.lift = max(0.0, p.lift)
+            p.blink = min(1.0, max(0.0, p.blink))
+            p.mouth = min(1.0, max(0.0, p.mouth))
         x = self.x_at(t)
         # look at whoever speaks
         if speaker_x is not None and abs(speaker_x - x) > 40 and b.action not in MOVING:

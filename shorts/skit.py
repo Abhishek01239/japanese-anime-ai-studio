@@ -47,7 +47,9 @@ SCHEMA_HINT = f"""Return JSON only, in this shape:
                     "to": one of {SPOTS},     # only for walk / run
                     "say": str}}]             # optional, at most 8 words
   }}]}}
-6-10 beats, 15-30 seconds in total. Tell the joke visually: actions, faces, props,
+6-10 beats, 15-30 seconds in total. Only things that can be drawn appear: the listed
+characters (every person in the story must be one of them; no animals) and the listed
+props. Tell the joke visually: actions, faces, props,
 captions. A surprising twist at the end."""
 
 IDEAS = ["before coffee vs after coffee", "monday vs friday at work", "student the night before an exam",
@@ -113,7 +115,8 @@ BUILTIN = [
          {"seconds": 2.0, "caption": "It was Saturday.", "camera": "medium", "focus": "Alex",
           "actions": [{"who": "Alex", "do": "facepalm", "emotion": "sad"}]}]},
     {"title": "The Last Slice Of Pizza 🍕", "location": "living room",
-     "characters": [{"name": "Max", "look": "cap"}, {"name": "Zoe", "look": "long hair"}],
+     "characters": [{"name": "Max", "look": "cap"}, {"name": "Zoe", "look": "long hair"},
+                    {"name": "Kid", "look": "bow"}],
      "beats": [
          {"seconds": 2.0, "caption": "One slice left...", "camera": "wide", "sfx": "drumroll",
           "actions": [{"who": "Max", "do": "idle", "emotion": "curious"},
@@ -125,9 +128,13 @@ BUILTIN = [
          {"seconds": 2.0, "caption": "Negotiations begin", "camera": "medium", "effect": "anger",
           "sfx": "thud", "actions": [{"who": "Max", "do": "fight", "emotion": "angry"},
                                      {"who": "Zoe", "do": "fight", "emotion": "angry"}]},
-         {"seconds": 2.0, "caption": "Meanwhile, the dog:", "camera": "wide", "sfx": "pop",
-          "actions": [{"who": "Max", "do": "fight", "emotion": "angry"},
-                      {"who": "Zoe", "do": "fight", "emotion": "angry"}]},
+         {"seconds": 3.0, "caption": "Meanwhile, little sister:", "camera": "wide",
+          "sfx": "footsteps", "actions": [{"who": "Max", "do": "fight", "emotion": "angry"},
+                                          {"who": "Zoe", "do": "fight", "emotion": "angry"},
+                                          {"who": "Kid", "do": "walk", "emotion": "curious",
+                                           "to": "center"}]},
+         {"seconds": 1.8, "caption": "", "camera": "close", "focus": "Kid", "sfx": "slurp",
+          "actions": [{"who": "Kid", "do": "eat", "emotion": "happy", "prop": "pizza"}]},
          {"seconds": 1.2, "caption": "", "camera": "punch", "focus": "Max", "effect": "exclaim",
           "sfx": "gasp", "actions": [{"who": "Max", "do": "shock", "emotion": "surprised"},
                                      {"who": "Zoe", "do": "shock", "emotion": "surprised"}]},

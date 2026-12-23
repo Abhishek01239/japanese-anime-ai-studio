@@ -52,7 +52,7 @@ def wrap(text, font, max_w):
 
 class Short:
     def __init__(self, skit: dict, settings=None, work_dir: str | Path = ".",
-                 width: int = 1080, height: int = 1920, fps: int = 24, voices: bool = True):
+                 width: int = 1080, height: int = 1920, fps: int = 30, voices: bool = True):
         self.skit, self.s = skit, settings
         self.W, self.H, self.fps = width, height, fps
         self.work = Path(work_dir)
@@ -125,17 +125,37 @@ class Short:
         return {"left": c - 0.34 * W, "center": c, "right": c + 0.34 * W,
                 "offscreen_left": c - 0.92 * W, "offscreen_right": c + 0.92 * W}.get(name, c)
 
+    def _free_spot(self, target: float, taken: list[float]) -> float:
+        """The place nearest `target` that is not inside anyone else (on screen)."""
+        gap = 0.3 * self.W
+        on = [t for t in taken if abs(t - self.BW / 2) < 0.6 * self.W]
+        if all(abs(t - target) >= gap for t in on):
+            return target
+        cands = [self.BW / 2 + k * 0.17 * self.W for k in range(-3, 4)]
+        free = [c for c in cands if all(abs(t - c) >= gap for t in on)]
+        if not free:
+            return target
+        return min(free, key=lambda c: abs(c - target))
+
     def _choreograph(self) -> dict:
-        n = len(self.names)
-        homes = {1: ["center"], 2: ["left", "right"], 3: ["left", "center", "right"]}[n]
-        x = {nm: self._spot(h) for nm, h in zip(self.names, homes)}
-        # whoever starts by walking to a spot enters from the nearer side
-        first = self.skit["beats"][0]["actions"]
-        for a in first:
-            if a["do"] in MOVING and a["to"]:
-                target = self._spot(a["to"])
-                x[a["who"]] = self._spot("offscreen_left" if target <= self.BW / 2 + 1
-                                         else "offscreen_right")
+        # a character whose first action is walking/running in from somewhere starts
+        # off screen (on the side nearer to where they go); the rest share the stage
+        first_act = {}
+        for beat in self.skit["beats"]:
+            for a in beat["actions"]:
+                if a["who"] not in first_act and a["do"] != "idle":
+                    first_act[a["who"]] = a
+        entering = [nm for nm in self.names
+                    if first_act.get(nm, {}).get("do") in MOVING and first_act[nm]["to"]
+                    and not first_act[nm]["to"].startswith("offscreen")]
+        if len(entering) == len(self.names):     # somebody has to be there already
+            entering = entering[1:] if len(self.names) > 1 else entering
+        onstage = [nm for nm in self.names if nm not in entering]
+        homes = {0: [], 1: ["center"], 2: ["left", "right"], 3: ["left", "center", "right"]}
+        x = {nm: self._spot(h) for nm, h in zip(onstage, homes[len(onstage)])}
+        for nm in entering:
+            target = self._spot(first_act[nm]["to"])
+            x[nm] = self._spot("offscreen_left" if target <= self.BW / 2 + 1 else "offscreen_right")
         self.props = {nm: [] for nm in self.names}    # (start, end, prop, take_at)
         beats = {nm: [] for nm in self.names}
         emotion = {nm: "neutral" for nm in self.names}
@@ -167,10 +187,7 @@ class Short:
                     target = self._spot(a["to"]) if a["to"] else x[nm]
                     if abs(target - x[nm]) < 50:      # moving "to" where you are: cross over
                         target = self._spot("right" if x[nm] <= self.BW / 2 else "left")
-                    for o in self.names:              # don't end up inside someone else
-                        if o != nm and abs(x[o] - target) < 0.3 * self.W:
-                            side = 1 if x[o] < self.BW / 2 else -1     # toward the middle
-                            target = x[o] + side * 0.34 * self.W
+                    target = self._free_spot(target, [x[o] for o in self.names if o != nm])
                     leg = self.chars[nm].thigh + self.chars[nm].shin
                     v = gait_speed(style_for(act, emotion[nm]), leg) * self.scale[nm]
                     walk_t = min(end - start, max(0.6, abs(target - x[nm]) / v + 0.3))
@@ -227,9 +244,23 @@ class Short:
         return x, self.ground - h, h
 
     def _camera(self, t, xs) -> tuple[float, float, float, float]:
+        """Hard cut when the shot changes; a smooth glide when it continues."""
         bi = self._beat_at(t)
+        target = self._camera_target(t, xs, bi)
+        u = t - self.starts[bi]
+        if bi > 0 and u < 0.45:
+            a, b = self.skit["beats"][bi - 1], self.skit["beats"][bi]
+            same = a["camera"] == b["camera"] and a["camera"] != "punch" and (
+                a["camera"] == "wide" or (a["focus"] or "") == (b["focus"] or ""))
+            if same:
+                prev = self._camera_target(t, xs, bi - 1, at_end=True)
+                w = ease(u / 0.45)
+                return tuple(p + (q - p) * w for p, q in zip(prev, target))
+        return target
+
+    def _camera_target(self, t, xs, bi, at_end=False):
         beat = self.skit["beats"][bi]
-        u = (t - self.starts[bi]) / max(0.1, beat["seconds"])
+        u = 1.0 if at_end else (t - self.starts[bi]) / max(0.1, beat["seconds"])
         cam = beat["camera"]
         focus = beat["focus"] or (beat["actions"][0]["who"] if beat["actions"] else None)
         shake = 0.0
@@ -242,7 +273,9 @@ class Short:
         else:
             x, top, h = self._char_box(focus, xs[focus])
             lead = self.performers[focus].pose(t)[0].turn * h * 0.1
-            if cam == "close":
+            if cam == "punch" and at_end:
+                zoom, cy = 2.1, top + h * 0.2
+            elif cam == "close":
                 zoom, cy = 2.1 * (1 + 0.04 * u), top + h * 0.17
             elif cam == "punch":
                 k = ease(min(1.0, (t - self.starts[bi]) / 0.18))
@@ -359,6 +392,23 @@ class Short:
         c.drawString(word, -font.measureText(word) / 2, 42, font, P((220, 50, 40)))
         c.restore()
 
+    def _draw_char(self, c, ch, pose, x, sc):
+        c.save()
+        c.translate(x, self.ground)
+        c.scale(sc, sc)
+        c.translate(0, -(ch.thigh + ch.shin + 12))
+        ch.draw(c, pose)
+        c.restore()
+
+    def _vignette(self, c):
+        if not hasattr(self, "_vig"):
+            g = skia.GradientShader.MakeRadial(
+                (self.W / 2, self.H * 0.48), self.H * 0.72,
+                [skia.Color(0, 0, 0, 0), skia.Color(0, 0, 0, 0), skia.Color(40, 20, 10, 70)],
+                [0.0, 0.62, 1.0])
+            self._vig = skia.Paint(Shader=g)
+        c.drawRect(skia.Rect(0, 0, self.W, self.H), self._vig)
+
     # -- frames ----------------------------------------------------------------------
     def frame(self, c, t):
         bi = self._beat_at(t)
@@ -392,15 +442,21 @@ class Short:
             cur = self.performers[nm].beats[self.performers[nm].beat_at(t)]
             if cur.action == "drink":
                 ch.mug_tilt = -(1 if pose.turn >= 0 else -1) * 45 * ease((t - cur.start - 0.3) / 0.5)
-            shadow = 110 * sc * 1.1 * (1 - min(0.5, pose.lift / 400))
-            c.drawOval(skia.Rect(x - shadow, self.ground - 14, x + shadow, self.ground + 14),
-                       P((60, 40, 30), 50))
-            c.save()
-            c.translate(x, self.ground)
-            c.scale(sc, sc)
-            c.translate(0, -(ch.thigh + ch.shin + 12))
-            ch.draw(c, pose)
-            c.restore()
+            shadow = 120 * sc * (1 - min(0.5, pose.lift / 400))
+            sp = P((50, 35, 25), int(70 * (1 - min(0.6, pose.lift / 300))))
+            sp.setMaskFilter(skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, 10))
+            c.drawOval(skia.Rect(x - shadow, self.ground - 16, x + shadow, self.ground + 16), sp)
+            ch.boil = int(t * 8) + 1 + (_seed(nm) % 97)
+            prev_x = self.performers[nm].x_at(max(0.0, t - 0.12))
+            vx = (x - prev_x) / 0.12 / max(1e-6, sc)          # character units per second
+            ch.hair_swing = max(-1.0, min(1.0, -vx / 1600))
+            if cur.action == "run":                          # motion smear: faint ghosts
+                for k, alpha in ((1, 55),):
+                    gp, gx = self.performers[nm].pose(max(0.0, t - k / self.fps))
+                    c.saveLayer(None, skia.Paint(Alpha=alpha))
+                    self._draw_char(c, ch, gp, gx, sc)
+                    c.restore()
+            self._draw_char(c, ch, pose, x, sc)
             if cur.action == "run" and beat["effect"] in ("dust", "speed_lines", "none"):
                 d = 1 if cur.x_to >= cur.x_from else -1
                 for k in range(5):
@@ -421,6 +477,7 @@ class Short:
                 sx_ = max(300, min(self.W - 300, sx_))
                 bottom_min = 420 + 56 * 2 + 60      # keep clear of the caption
                 self._bubble(c, sx_, max(bottom_min, sy_), line["text"], 1.0)
+        self._vignette(c)
         if beat["effect"] == "speed_lines" or (beat["camera"] == "punch" and u < 0.6):
             speed_lines(c, self.W, self.H, t, 1.0 if beat["camera"] == "punch" else 0.6,
                         center=(self.W / 2, self.H * 0.45))
