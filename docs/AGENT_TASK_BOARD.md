@@ -8,14 +8,14 @@ The status column records reality only:
 - `COMPLETED` needs passing tests or a validated render on a recorded commit.
 - Commit is `—` until the work is committed.
 
-Contract version: SHARED_INTERFACES 1.0. Development branch: `claude/optimistic-allen-b2d5fc`.
+Contract version: SHARED_INTERFACES 1.1. Development branch: `claude/optimistic-allen-b2d5fc`.
 
 ## Agents
 
 | # | Agent | Agent file | Status of brief |
 |---|---|---|---|
 | 0 | Master Orchestrator | `.claude/agents/master-orchestrator.md` | written |
-| 1 | Animation Engineer | `.claude/agents/animation-engineer.md` | waiting for the user's prompt |
+| 1 | Animation Engineer | `.claude/agents/animation-engineer.md` | written |
 | 2 | Story and Timeline Engineer | `.claude/agents/story-timeline-engineer.md` | waiting for the user's prompt |
 | 3 | Scene and Camera Engineer | `.claude/agents/scene-camera-engineer.md` | waiting for the user's prompt |
 | 4 | Audio Engineer | `.claude/agents/audio-engineer.md` | waiting for the user's prompt |
@@ -51,7 +51,11 @@ Contract version: SHARED_INTERFACES 1.0. Development branch: `claude/optimistic-
 | D01 | `generate-video.yml` workflow | 6 | R02 | REVIEW_REQUIRED | YAML parses; **never run on GitHub** | df1759e |
 | D02 | `test.yml` installs pytest; `shorts.yml` uses production mode | 6 | — | REVIEW_REQUIRED | YAML parses; never run on GitHub | df1759e |
 | Q01 | Engine test suite (animation, scene, audio, render) | 7 | all | TESTING | 54 new tests in `tests/test_engine_*.py`; full suite 151 passed, 1 skipped, 2 xfail (the bugs below) | df1759e |
-| A06 | **Bug:** held slice jumps ~300 px in one frame at 50.63 s (chew → shock): shock entry 0.1 s drops the IK hold; `lerp_pose` lets `*_reach_w` go negative | 1 | Q01 | NOT_STARTED | xfail `test_engine_scene.py::PropContinuityTest::test_slice_never_teleports`; remove the marker once fixed | — |
+| A06 | **Bug:** held slice jumped ~300 px in one frame at 50.63 s (chew → shock) | 1 | Q01 | COMPLETED | `_keep_hold` keeps carrying hands on their hold point; reach weights clamped; choreo keeps facing while eating and holds the prop while walking (**cross-ownership edit to Agent 3's `shorts/choreo.py`, approved by the orchestrator: three small changes, recorded here for Agent 3 to review**). Expected-failure marker removed; `test_slice_never_teleports` passes | — |
+| A07 | Joint limit in two-bone IK (`min_angle`), interior angle helpers | 1 | A02 | TESTING | `ik.py`; `JointConstraintTest` | — |
+| A08 | Transition blending scaled to limb travel, soft-start curve, smooth hold release and fade-in | 1 | A03 | TESTING | `actions.py`; `TransitionTest` (neighbouring states ≤ 260 units/frame) | — |
+| A09 | Full-closure blinks, anticipation dips, head follow-through | 1 | A04 | TESTING | `actions.py`; `IdleLifeTest`, `PhysicsTest` | — |
+| A10 | Animation tests, docs, agent brief, state showcase example | 1 | A07–A09 | TESTING | `tests/test_animation_rig.py` (18 tests), `docs/ANIMATION_ENGINE.md`, `animation/examples/state_showcase.json`: preview render 810 frames, validation OK | — |
 | S04 | **Bug:** `validate()` raises TypeError on a non-numeric `seconds` (timeline.py ~253) instead of reporting it | 2 | Q01 | NOT_STARTED | xfail `test_engine_scene.py::TimelineValidationTest::test_non_numeric_duration_reported` | — |
 | I01 | Director rewrite composing all modules | 8 | A*, S*, C*, U*, R01 | REVIEW_REQUIRED | `shorts/director.py`; `make_short.py --mode` | df1759e |
 | I02 | AGENTS.md / README.md / plan status | 8 | I01 | REVIEW_REQUIRED | written by the docs helper; mentions agent files not written yet | df1759e |

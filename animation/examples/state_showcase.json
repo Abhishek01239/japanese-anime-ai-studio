@@ -1,0 +1,541 @@
+{
+ "title": "Animation state showcase",
+ "location": "living room",
+ "characters": [
+  {
+   "name": "Max",
+   "look": "cap",
+   "home": "left"
+  },
+  {
+   "name": "Zoe",
+   "look": "long hair",
+   "home": "right"
+  }
+ ],
+ "props": [
+  {
+   "id": "table",
+   "kind": "table",
+   "at": "center"
+  },
+  {
+   "id": "cup",
+   "kind": "cup",
+   "on": "table"
+  }
+ ],
+ "music": {
+  "beds": [
+   {
+    "mood": "funny",
+    "start": 0,
+    "end": 60,
+    "volume_db": -22
+   }
+  ]
+ },
+ "beats": [
+  {
+   "act": "hook",
+   "seconds": 3.0,
+   "camera": "establish",
+   "focus": "Max",
+   "caption": "*idle*: breathing, blinking, glancing",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "idle",
+     "emotion": "neutral"
+    },
+    {
+     "who": "Zoe",
+     "do": "idle",
+     "emotion": "neutral"
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 3.0,
+   "camera": "follow",
+   "focus": "Max",
+   "caption": "*walking* (planted feet)",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "walk",
+     "emotion": "neutral",
+     "to": "right"
+    },
+    {
+     "who": "Zoe",
+     "do": "listen",
+     "emotion": "neutral"
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 3.0,
+   "camera": "follow",
+   "focus": "Max",
+   "caption": "*running*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "run",
+     "emotion": "neutral",
+     "to": "left"
+    },
+    {
+     "who": "Zoe",
+     "do": "shock",
+     "emotion": "surprised"
+    }
+   ],
+   "sfx": [
+    {
+     "name": "whoosh",
+     "at": 0
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 3.5,
+   "camera": "follow",
+   "focus": "Max",
+   "caption": "*sneaking*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "sneak",
+     "emotion": "neutral",
+     "to": "center"
+    },
+    {
+     "who": "Zoe",
+     "do": "listen",
+     "emotion": "neutral"
+    }
+   ],
+   "sfx": [
+    {
+     "name": "footstep_sneak",
+     "at": 0
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 3.0,
+   "camera": "follow",
+   "focus": "Max",
+   "caption": "*tiptoeing*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "tiptoe",
+     "emotion": "neutral",
+     "to": "left"
+    },
+    {
+     "who": "Zoe",
+     "do": "listen",
+     "emotion": "neutral"
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 2.5,
+   "camera": "medium",
+   "focus": "Max",
+   "caption": "*talking*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "talk",
+     "emotion": "happy",
+     "say": "Watch this!"
+    },
+    {
+     "who": "Zoe",
+     "do": "listen",
+     "emotion": "neutral"
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 2.5,
+   "camera": "medium",
+   "focus": "Zoe",
+   "caption": "*listening*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "listen",
+     "emotion": "neutral"
+    },
+    {
+     "who": "Zoe",
+     "do": "talk",
+     "emotion": "happy",
+     "say": "Go on then."
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 2.5,
+   "camera": "medium",
+   "focus": "Max",
+   "caption": "*thinking*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "think",
+     "emotion": "neutral"
+    },
+    {
+     "who": "Zoe",
+     "do": "idle",
+     "emotion": "neutral"
+    }
+   ],
+   "vfx": [
+    {
+     "kind": "question",
+     "who": "Max",
+     "at": 0.2,
+     "seconds": 1.5
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 2.0,
+   "camera": "medium",
+   "focus": "Max",
+   "caption": "*pointing*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "point",
+     "emotion": "neutral"
+    },
+    {
+     "who": "Zoe",
+     "do": "idle",
+     "emotion": "neutral"
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 2.5,
+   "camera": "medium",
+   "focus": "Max",
+   "caption": "*reaching* & *grabbing*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "grab",
+     "emotion": "joyful",
+     "target": "cup"
+    },
+    {
+     "who": "Zoe",
+     "do": "idle",
+     "emotion": "neutral"
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 2.5,
+   "camera": "medium",
+   "focus": "Max",
+   "caption": "*holding*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "hold",
+     "emotion": "happy"
+    },
+    {
+     "who": "Zoe",
+     "do": "idle",
+     "emotion": "neutral"
+    }
+   ]
+  },
+  {
+   "act": "escalation",
+   "seconds": 2.5,
+   "camera": "close",
+   "focus": "Max",
+   "caption": "*laughing*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "laugh",
+     "emotion": "joyful"
+    },
+    {
+     "who": "Zoe",
+     "do": "laugh",
+     "emotion": "joyful"
+    }
+   ],
+   "sfx": [
+    {
+     "name": "laughter",
+     "at": 0
+    }
+   ]
+  },
+  {
+   "act": "twist",
+   "seconds": 2.5,
+   "camera": "punch",
+   "focus": "Max",
+   "caption": "*angry*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "angry",
+     "emotion": "angry"
+    },
+    {
+     "who": "Zoe",
+     "do": "shock",
+     "emotion": "surprised"
+    }
+   ],
+   "vfx": [
+    {
+     "kind": "anger",
+     "who": "Max",
+     "at": 0.1,
+     "seconds": 1.8
+    }
+   ]
+  },
+  {
+   "act": "twist",
+   "seconds": 2.0,
+   "camera": "reaction",
+   "focus": "Max",
+   "caption": "*shocked*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "shock",
+     "emotion": "surprised"
+    },
+    {
+     "who": "Zoe",
+     "do": "idle",
+     "emotion": "neutral"
+    }
+   ],
+   "vfx": [
+    {
+     "kind": "exclaim",
+     "who": "Max",
+     "at": 0,
+     "seconds": 1
+    }
+   ],
+   "sfx": [
+    {
+     "name": "vine_boom",
+     "at": 0
+    }
+   ]
+  },
+  {
+   "act": "twist",
+   "seconds": 2.5,
+   "camera": "medium",
+   "focus": "Max",
+   "caption": "*confused*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "confused",
+     "emotion": "neutral"
+    },
+    {
+     "who": "Zoe",
+     "do": "shrug",
+     "emotion": "neutral"
+    }
+   ]
+  },
+  {
+   "act": "twist",
+   "seconds": 2.5,
+   "camera": "medium",
+   "focus": "Max",
+   "caption": "*sad*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "sigh",
+     "emotion": "sad"
+    },
+    {
+     "who": "Zoe",
+     "do": "idle",
+     "emotion": "neutral"
+    }
+   ],
+   "sfx": [
+    {
+     "name": "sad_trombone",
+     "at": 0
+    }
+   ]
+  },
+  {
+   "act": "climax",
+   "seconds": 2.5,
+   "camera": "wide",
+   "focus": "Max",
+   "caption": "*jumping*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "jump",
+     "emotion": "joyful"
+    },
+    {
+     "who": "Zoe",
+     "do": "idle",
+     "emotion": "neutral"
+    }
+   ],
+   "sfx": [
+    {
+     "name": "jump",
+     "at": 0
+    }
+   ]
+  },
+  {
+   "act": "climax",
+   "seconds": 2.5,
+   "camera": "wide",
+   "focus": "Max",
+   "caption": "*celebrating*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "celebrate",
+     "emotion": "joyful"
+    },
+    {
+     "who": "Zoe",
+     "do": "cheer",
+     "emotion": "joyful"
+    }
+   ],
+   "vfx": [
+    {
+     "kind": "stars",
+     "who": "Max",
+     "at": 0,
+     "seconds": 1.5
+    }
+   ]
+  },
+  {
+   "act": "climax",
+   "seconds": 2.0,
+   "camera": "wide",
+   "focus": "Max",
+   "caption": "*falling*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "fall",
+     "emotion": "surprised"
+    },
+    {
+     "who": "Zoe",
+     "do": "shock",
+     "emotion": "surprised"
+    }
+   ],
+   "sfx": [
+    {
+     "name": "fall",
+     "at": 0
+    }
+   ]
+  },
+  {
+   "act": "outro",
+   "seconds": 2.5,
+   "camera": "wide",
+   "focus": "Max",
+   "caption": "*recovering*",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "recover",
+     "emotion": "neutral"
+    },
+    {
+     "who": "Zoe",
+     "do": "laugh",
+     "emotion": "joyful"
+    }
+   ]
+  },
+  {
+   "act": "outro",
+   "seconds": 2.5,
+   "camera": "establish",
+   "focus": "Max",
+   "caption": "*idle* again",
+   "caption_style": "pop",
+   "actions": [
+    {
+     "who": "Max",
+     "do": "idle",
+     "emotion": "happy"
+    },
+    {
+     "who": "Zoe",
+     "do": "idle",
+     "emotion": "happy"
+    }
+   ]
+  }
+ ]
+}

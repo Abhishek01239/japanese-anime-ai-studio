@@ -68,6 +68,7 @@ class Choreographer:
         self.psc = sum(scale.values()) / len(scale)
         self.cues = Cues()
         self._x_at = {}
+        self._hand = {}
         self.world = self._build_props()
 
     # -- props layout ------------------------------------------------------------------
@@ -141,6 +142,7 @@ class Choreographer:
         holding: dict[str, str] = {nm: "" for nm in self.names}
         hand: dict[str, str] = {nm: "r" for nm in self.names}
         beats = {nm: [] for nm in self.names}
+        last_fd: dict[str, int] = {}
         self.hand_props = {nm: [] for nm in self.names}
         existing_s, existing_v = self.tl.sounds, self.tl.vfx
         for bi, b in enumerate(self.tl.beats):
@@ -188,6 +190,7 @@ class Choreographer:
                 hold_at = (fd * HOLD[0], HOLD[1])
                 mouth_at = (fd * MOUTH[0], MOUTH[1])
                 if act in MOVING:
+                    self._hand = hand
                     segs += self._move(nm, a, act, emo, say, t0, end, x, others, facing, holding)
                 elif tgt_prop is not None and act in ("grab", "take"):
                     dur = end - t0
@@ -204,6 +207,11 @@ class Choreographer:
                         tgt_prop.add(PropEvent(t0 + min(0.5 * dur, 0.9), "open", nm, dur=0.35))
                 elif act in ("eat", "chew") and (tgt_prop is not None or holding[nm]):
                     pid = tgt if tgt_prop is not None else holding[nm]
+                    if holding[nm] == pid and nm in last_fd:     # keep facing: no hand swap
+                        fd = last_fd[nm]
+                        facing = 0.35 * fd
+                        hold_at = (fd * HOLD[0], HOLD[1])
+                        mouth_at = (fd * MOUTH[0], MOUTH[1])
                     if holding[nm] != pid:          # pick it up first
                         g_end = t0 + min(1.4, (end - t0) * 0.5)
                         gx, gy = self.grip_point(pid, t0)
@@ -215,7 +223,7 @@ class Choreographer:
                         t0 = g_end
                     side = hand[nm]
                     segs.append(Beat(t0, end, "chew", emo, False, "", x[nm], x[nm], facing,
-                                     hold_at=hold_at, mouth_at=mouth_at, side=side, blend_in=0.25))
+                                     hold_at=hold_at, mouth_at=mouth_at, side=side, blend_in=0.35))
                     k = 0
                     while t0 + 0.45 + 1.6 * k < end - 0.1:
                         tb = t0 + 0.45 + 1.6 * k
@@ -236,7 +244,7 @@ class Choreographer:
                     if holding[nm]:
                         land = x[nm] + fd * 0.42 * st.frame_w
                         land = st.clamp_on_screen(land)
-                        self._release(nm, holding[nm], hand[nm], t0 + 0.15, land)
+                        self._release(nm, holding[nm], hand[nm], t0 + 0.04, land)
                         holding[nm] = ""
                     self.cues.sound("impact", t0 + 0.45, 0.9, existing_s)
                     self.cues.effect("dust", t0 + 0.45, t0 + 1.2, nm, "feet", seed=bi,
@@ -254,6 +262,8 @@ class Choreographer:
                 if act == "jump":
                     self.cues.effect("dust", t0 + 0.85, t0 + 1.4, nm, "feet", seed=bi,
                                      existing=existing_v)
+                if segs:
+                    last_fd[nm] = 1 if segs[-1].facing >= 0 else -1
                 beats[nm] += segs
                 self.hand_props[nm].append((start, end, prop[nm]))
         for s in self.tl.shots:                          # punchline zooms kick the camera
@@ -309,7 +319,10 @@ class Choreographer:
         target = st.free_spot(target, [x[o] for o in self.names if o != nm], start=x[nm])
         walk_t = min(end - t0, self._walk_time(nm, act, emo, abs(target - x[nm])))
         d = 1 if target >= x[nm] else -1
-        mv = Beat(t0, t0 + walk_t, act, emo, bool(say), say, x[nm], target, 0.35 * d)
+        carry = {}
+        if holding[nm]:                         # the carrying hand stays on its hold point
+            carry = {"hold_at": (d * HOLD[0], HOLD[1]), "side": self._hand.get(nm, "r")}
+        mv = Beat(t0, t0 + walk_t, act, emo, bool(say), say, x[nm], target, 0.35 * d, **carry)
         out = [mv]
         if act == "run":
             self.cues.effect("motion_lines", t0, t0 + walk_t, nm, "body", seed=int(t0 * 10),
@@ -318,7 +331,8 @@ class Choreographer:
                              seed=int(t0 * 10) + 1, existing=self.tl.vfx)
         if end - (t0 + walk_t) > 0.05:
             out.append(Beat(t0 + walk_t, end, "hold" if holding[nm] else "idle", emo, bool(say),
-                            say, target, target, 0.35 * d if not st.is_offscreen(target) else facing))
+                            say, target, target, 0.35 * d if not st.is_offscreen(target) else facing,
+                            **carry))
         x[nm] = target
         return out
 

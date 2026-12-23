@@ -174,10 +174,8 @@ class StageTest(unittest.TestCase):
 
 
 class PropContinuityTest(unittest.TestCase):
-    # engine bug: a fast state entry (shock: 0.1 s, ease_out_back) while holding a prop
-    # snaps the hand, and the held slice, ~300 px in one frame at the climax (50.63 s)
-    @unittest.expectedFailure
     def test_slice_never_teleports(self):
+        """Regression (A06): a fast reaction while holding used to snap the slice ~300 px."""
         s = short()
         slice_ = s.world.get("slice")
         flights = [(e.t, e.t + e.dur) for e in slice_.events if e.kind == "detach"]

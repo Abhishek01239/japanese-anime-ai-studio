@@ -334,6 +334,19 @@ class Beat:
     ease: str | None = None        # blend curve (default: the state's)
 
 
+_SLOPES: dict = {}
+
+
+def _peak_slope(ease_name: str) -> float:
+    """Steepest part of a blend curve (with the soft start), in progress per unit time."""
+    if ease_name not in _SLOPES:
+        f = E.get(ease_name)
+        n = 200
+        w = [f(i / n) * (E.smoothstep(i / n / 0.3) if i / n < 0.3 else 1.0) for i in range(n + 1)]
+        _SLOPES[ease_name] = max(abs(b - a) * n for a, b in zip(w, w[1:]))
+    return _SLOPES[ease_name]
+
+
 @dataclass
 class Performer:
     name: str
@@ -376,6 +389,9 @@ class Performer:
                 amp = max(amp, 0.04)          # fast turn
             if amp:
                 self.kicks.append((b.start, amp))
+            # anticipation: a small dip just before taking off (start of a jump or a run)
+            if b.action in ("jump", "run") and (prev is None or prev.action not in MOVING):
+                self.kicks.append((max(0.0, b.start - 0.12), 0.05))
             if b.action == "fall":            # landing on the floor
                 self.kicks.append((b.start + 0.45, 0.16))
             if b.action == "jump":
@@ -425,11 +441,20 @@ class Performer:
             level *= 0.35
         return level, vis
 
+    BLINK_CLOSE, BLINK_HOLD, BLINK_OPEN = 0.06, 0.07, 0.10   # seconds
+
     def blink(self, t: float) -> float:
+        """Eyelid closure 0..1: a quick close, fully shut for at least two frames at
+        30 fps, then a slower open (real blinks open slower than they close)."""
+        c, h, o = self.BLINK_CLOSE, self.BLINK_HOLD, self.BLINK_OPEN
         for b in self.blinks:
             d = t - b
-            if 0 <= d < 0.16:
-                return 1.0 - abs(d - 0.08) / 0.08 * 0.6
+            if 0 <= d < c:
+                return E.ease_in_cubic(d / c)
+            if c <= d < c + h:
+                return 1.0
+            if c + h <= d < c + h + o:
+                return 1.0 - E.ease_out_cubic((d - c - h) / o)
         return 0.0
 
     # -- actions -------------------------------------------------------------
@@ -640,6 +665,63 @@ class Performer:
             self._idle_life(p, t)
         return p
 
+    LIMB_SPEED = 1300.0       # deg/s: peak limb swing while changing state (~43 deg/frame at 30 fps)
+    MAX_BLEND = 0.7
+
+    def _blend_for(self, prev: Beat, b: Beat) -> float:
+        """Blend length that keeps limbs under LIMB_SPEED: a small change keeps the
+        state's snappy entry, a big swing (arms down -> arms up) takes longer."""
+        key = (id(prev), id(b))
+        cache = self.__dict__.setdefault("_blend_cache", {})
+        if key not in cache:
+            a = self.action_pose(prev.action, b.start, prev)
+            z = self.action_pose(b.action, b.start + 0.25, b)
+            moved = max(abs(getattr(a, k) - getattr(z, k)) for k in
+                        ("l_arm", "r_arm", "l_fore", "r_fore", "l_leg", "r_leg", "lean", "head"))
+            cache[key] = min(self.MAX_BLEND, moved * _peak_slope(b.ease or resolve_state(b.action).ease)
+                             / self.LIMB_SPEED)
+        return cache[key]
+
+    HOLD_BLEND = 0.3          # seconds for a carrying hand to settle into a new pose
+    HOLD_FADE = 0.55          # seconds for a free arm to swing onto a new hold point
+
+    def _keep_hold(self, p: Pose, t: float, i: int, b: Beat):
+        """A hand that carries something stays on its hold point through any other
+        action (shock, angry, talk ...) and moves there smoothly, never snapping."""
+        if b.side is None or b.hold_at is None or b.action in ("reach", "grab", "chew", "fall"):
+            return
+        side = b.side
+        goal = b.hold_at
+        prev = self.beats[i - 1] if i > 0 else None
+        turning = prev is not None and prev.hold_at is not None and prev.hold_at[0] * goal[0] < 0
+        k = (t - b.start) / (self.HOLD_BLEND * (1.6 if turning else 1.0))
+        weight = 1.0
+        if prev is not None and k < 1:
+            w = E.ease_in_out_cubic(min(1.0, k))
+            if prev.side == side and prev.hold_at is not None \
+                    and prev.action not in ("reach", "grab", "chew", "fall"):
+                src = prev.hold_at                   # it was already being carried
+            else:
+                pp = self.action_pose(prev.action, t, prev)
+                src = getattr(pp, f"{side}_reach")
+            if src is None:                          # arm was free: fade the hold in slowly
+                kf = min(1.0, (t - b.start) / self.HOLD_FADE)
+                weight = max(getattr(p, f"{side}_reach_w"), E.ease_in_out_cubic(kf))
+            else:
+                goal = (src[0] + (goal[0] - src[0]) * w, src[1] + (goal[1] - src[1]) * w)
+        setattr(p, f"{side}_reach", goal)
+        setattr(p, f"{side}_reach_w", weight)
+        setattr(p, f"{side}_hand", "fist")
+
+    def _follow_through(self, p: Pose, t: float, b: Beat):
+        """Head follow-through: the head lags behind changes of speed (it tips back
+        when the body starts moving and nods forward when it stops)."""
+        dt = 0.12
+        v1 = (self.x_at(t) - self.x_at(t - dt)) / dt / max(1e-6, self.scale)
+        v0 = (self.x_at(t - dt) - self.x_at(t - 2 * dt)) / dt / max(1e-6, self.scale)
+        acc = (v1 - v0) / dt                                 # units / s^2
+        p.head += max(-9.0, min(9.0, -acc * 0.0022))
+
     def _idle_life(self, p: Pose, t: float):
         """Never frozen: slow weight shift between the legs and glances around."""
         w = math.sin(t * 2 * math.pi / 5.5 + self.seed % 5)
@@ -688,14 +770,25 @@ class Performer:
         blend = b.blend_in if b.blend_in is not None else (
             st.entry if b.action != "idle" or i == 0 else self.blend)
         curve = E.get(b.ease or st.ease)
-        if i > 0 and t - b.start < blend:
+        if i > 0 and t - b.start < self.MAX_BLEND:
             prev = self.beats[i - 1]
-            # entry curve per state (overshoot by default: limbs settle with weight)
-            w = curve((t - b.start) / blend)
-            p = lerp_pose(self.action_pose(prev.action, t, prev), p, w)
+            if b.blend_in is None:
+                blend = max(blend, self._blend_for(prev, b))
+        if i > 0 and t - b.start < blend:
+            # entry curve per state (overshoot by default: limbs settle with weight),
+            # with a soft start so the first frame never jumps
+            x = (t - b.start) / blend
+            w = curve(x) * (E.smoothstep(x / 0.3) if x < 0.3 else 1.0)
+            src = self.action_pose(prev.action, t, prev)
+            self._keep_hold(src, t, i - 1, prev)       # a carried prop leaves the hand smoothly
+            p = lerp_pose(src, p, w)
             p.lift = max(0.0, p.lift)
             p.blink = min(1.0, max(0.0, p.blink))
             p.mouth = min(1.0, max(0.0, p.mouth))
+        p.l_reach_w = min(1.0, max(0.0, p.l_reach_w))      # overshooting blends must not
+        p.r_reach_w = min(1.0, max(0.0, p.r_reach_w))      # push the arm past its target
+        self._keep_hold(p, t, i, b)
+        self._follow_through(p, t, b)
         x = self.x_at(t)
         # look at whoever speaks
         if speaker_x is not None and abs(speaker_x - x) > 40 and b.action not in MOVING:

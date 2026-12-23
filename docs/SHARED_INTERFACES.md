@@ -1,9 +1,11 @@
 # Shared interfaces
 
-Contract version **1.0**, written from the code as it is now. Every agent
+Contract version **1.1**, written from the code as it is now. Every agent
 codes against these definitions. Only the orchestrator changes them: edit
 this file, bump the version, list the affected modules, and add follow-up
 tasks to `AGENT_TASK_BOARD.md`.
+
+Changes in 1.1 (Agent 1): `ik.two_bone(..., min_angle=12)` joint limit; transition blend time is derived from limb travel (`Performer._blend_for`); carrying hands keep `hold_at` through non-IK states; blinks are fully shut for ≥ 0.07 s. Affects: `shorts/choreo.py` (it now passes `hold_at`/`side` on walk and hold beats while carrying).
 
 ## 1. Video targets
 
@@ -121,6 +123,7 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
   - `beat_at(t)` returns the index of the current beat
 - **Actions:** `skit.ACTIONS`. Moving actions are `MOVING = {walk, run, sneak, tiptoe}`, and IK actions are `TARGET_ACTIONS = {reach, grab, hold, chew}`.
 - **States:** `states.STATES` covers the 22 required state names. `resolve(name)` gives the entry time, easing, impact and whether the state moves.
+- **Motion rules** (details in `docs/ANIMATION_ENGINE.md`): a carrying hand keeps `Beat.hold_at` through any non-IK action; transitions never move a joint more than ~260 units per 30 fps frame; a planted foot slides < 4 world px per stance.
 - **Easing names** (`easing.EASINGS`): `linear, ease_in_cubic, ease_out_cubic, ease_in_out_cubic, ease_out_back, ease_in_back, ease_out_elastic, ease_out_bounce, smoothstep`, plus camelCase aliases. Also `spring(t, stiffness, damping, mass)`, `spring_impulse`, `smooth_damp`, `cubic_bezier`. All of these are deterministic and depend only on time, not on frame rate.
 
 ## 6. Scene graph
