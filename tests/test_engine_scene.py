@@ -45,7 +45,7 @@ class TimelineValidationTest(unittest.TestCase):
         s["beats"][0]["seconds"] = 0
         self.assertTrue(any("invalid duration" in p for p in T.validate(s, mode="preview")))
 
-    @unittest.expectedFailure   # engine bug: validate() raises TypeError for non-numeric seconds
+    # regression (S04): validate() used to raise TypeError for non-numeric seconds
     def test_non_numeric_duration_reported(self):
         s = tiny_story()
         s["beats"][0]["seconds"] = "x"
@@ -118,7 +118,7 @@ class TemplateTest(unittest.TestCase):
                 self.assertTrue(55 <= tl.duration <= 60, (name, tl.duration))
                 self.assertEqual(tl.frames, round(tl.duration * fps))
                 acts = {b.get("act") for b in tl.beats}
-                self.assertTrue({"hook", "escalation", "twist", "climax", "outro"} <= acts, name)
+                self.assertTrue({"hook", "escalation", "subplot", "climax", "outro"} <= acts, name)
                 self.assertTrue(all(0 <= s.t <= tl.duration for s in tl.sounds))
 
     def test_template_is_a_copy(self):

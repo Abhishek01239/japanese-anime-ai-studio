@@ -49,7 +49,7 @@ contract and propose changes on the board, but they do not edit it.
 |---|---|---|
 | 0 Orchestrator | `docs/VIDEO_ENGINE_UPGRADE_PLAN.md`, `docs/AGENT_ARCHITECTURE.md`, `docs/SHARED_INTERFACES.md`, `docs/AGENT_TASK_BOARD.md`, `.claude/agents/*.md` | all contracts, versioning |
 | 1 Animation | `animation/easing.py`, `animation/rig2d/rig.py`, `ik.py`, `gait.py`, `actions.py`, `states.py`, `stick.py`, `design.py` | `Pose`, `Beat`, `Performer.pose / x_at / squash_at`, easing names |
-| 2 Story & Timeline | `shorts/timeline.py`, `shorts/stories.py`, `shorts/skit.py`, `scripts/validate_story.py` | story JSON schema, `Timeline` + event dataclasses, `validate()` |
+| 2 Story & Timeline | `shorts/timeline.py`, `shorts/stories.py`, `shorts/skit.py`, `scripts/validate_short_story.py` | story JSON schema, `Timeline` + event dataclasses, `validate()` |
 | 3 Scene & Camera | `shorts/layers.py`, `shorts/props.py`, `shorts/choreo.py`, `shorts/camera.py`, `shorts/effects.py`, `shorts/captions.py`, `shorts/sets.py` | `Layer`, `Stage`, `PropWorld`, `CameraPath.at`, VFX kinds, caption styles |
 | 4 Audio | `audio/sfx_library.py`, `audio/sfx_synth.py`, `audio/shorts_mixer.py`, `assets/sfx/**`, `shorts/sfx.py` (legacy) | SFX event names, `SfxLibrary.resolve / music`, `mix()` |
 | 5 Rendering | `shorts/render.py`, `shorts/validate.py`, `scripts/render_video.py`, `scripts/validate_video.py` | `render_short()`, `MODES`, `check()` report |

@@ -1,0 +1,461 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/abhishek01239/japanese-anime-ai-studio/schemas/story.schema.json",
+  "title": "Stickman Short story",
+  "type": "object",
+  "required": [
+    "title",
+    "characters",
+    "beats"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 90
+    },
+    "location": {
+      "type": "string"
+    },
+    "music": {
+      "type": "object",
+      "properties": {
+        "beds": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "mood"
+            ],
+            "properties": {
+              "mood": {
+                "enum": [
+                  "funny",
+                  "suspense",
+                  "chill"
+                ]
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "end": {
+                "type": "number",
+                "minimum": 0
+              },
+              "volume_db": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "characters": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          },
+          "look": {
+            "type": "string"
+          },
+          "home": {
+            "enum": [
+              "left",
+              "center",
+              "right",
+              "far_left",
+              "far_right",
+              "offscreen_left",
+              "offscreen_right"
+            ]
+          },
+          "depth": {
+            "enum": [
+              "rear",
+              "main",
+              "front"
+            ]
+          }
+        }
+      }
+    },
+    "props": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "table",
+              "chair",
+              "pizza_box",
+              "pizza_slice",
+              "cup",
+              "phone",
+              "laptop",
+              "gift_box",
+              "door",
+              "food",
+              "plate"
+            ]
+          },
+          "at": {
+            "enum": [
+              "left",
+              "center",
+              "right",
+              "far_left",
+              "far_right",
+              "offscreen_left",
+              "offscreen_right",
+              ""
+            ]
+          },
+          "on": {
+            "type": "string"
+          },
+          "in": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "beats": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "required": [
+          "seconds"
+        ],
+        "properties": {
+          "act": {
+            "enum": [
+              "hook",
+              "escalation",
+              "subplot",
+              "climax",
+              "outro",
+              "ending",
+              "intro",
+              "punchline",
+              "sneak",
+              "sneaky_subplot",
+              "twist",
+              ""
+            ]
+          },
+          "seconds": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 8
+          },
+          "camera": {
+            "enum": [
+              "wide",
+              "establish",
+              "medium",
+              "close",
+              "punch",
+              "reaction",
+              "follow",
+              "pan"
+            ]
+          },
+          "focus": {
+            "type": "string"
+          },
+          "transition": {
+            "enum": [
+              "smooth",
+              "cut",
+              "whip"
+            ]
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 70
+          },
+          "caption_style": {
+            "enum": [
+              "pop",
+              "bounce",
+              "shake",
+              "slide",
+              "typewriter",
+              "emphasis",
+              "fade"
+            ]
+          },
+          "timing": {
+            "oneOf": [
+              {
+                "enum": [
+                  "anticipation",
+                  "pause",
+                  "hold",
+                  "fast",
+                  "delayed_punchline",
+                  "interrupt",
+                  "callback"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "anticipation",
+                    "pause",
+                    "hold",
+                    "fast",
+                    "delayed_punchline",
+                    "interrupt",
+                    "callback"
+                  ]
+                }
+              }
+            ]
+          },
+          "callback": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sfx": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "none",
+                        "whoosh",
+                        "pop",
+                        "footstep_sneak",
+                        "munch",
+                        "vine_boom",
+                        "record_scratch",
+                        "anger_steam",
+                        "sad_trombone",
+                        "impact",
+                        "jump",
+                        "fall",
+                        "notification",
+                        "laughter",
+                        "transition",
+                        "boing",
+                        "thud",
+                        "slurp",
+                        "ding",
+                        "footsteps",
+                        "crash",
+                        "snore",
+                        "gasp",
+                        "laugh",
+                        "drumroll",
+                        "click",
+                        "suspense"
+                      ]
+                    },
+                    "at": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "volume": {
+                      "type": "number"
+                    },
+                    "on": {
+                      "enum": [
+                        "punchline"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "vfx": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "exclaim",
+                    "question",
+                    "anger",
+                    "steam",
+                    "sweat",
+                    "motion_lines",
+                    "speed_lines",
+                    "crumbs",
+                    "dust",
+                    "impact",
+                    "stars",
+                    "hearts",
+                    "zzz",
+                    "symbols",
+                    "explosion",
+                    "flash"
+                  ]
+                },
+                "who": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "seconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "on": {
+                  "enum": [
+                    "punchline"
+                  ]
+                }
+              }
+            }
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "who",
+                "do"
+              ],
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "do": {
+                  "enum": [
+                    "angry",
+                    "blinking",
+                    "bow",
+                    "breathing",
+                    "celebrate",
+                    "celebrating",
+                    "cheer",
+                    "chew",
+                    "chewing",
+                    "confused",
+                    "cry",
+                    "dance",
+                    "drink",
+                    "drop",
+                    "eat",
+                    "facepalm",
+                    "fall",
+                    "falling",
+                    "fight",
+                    "grab",
+                    "grabbing",
+                    "hold",
+                    "holding",
+                    "idle",
+                    "jump",
+                    "laugh",
+                    "laughing",
+                    "listen",
+                    "listening",
+                    "nod",
+                    "open",
+                    "phone",
+                    "point",
+                    "pointing",
+                    "reach",
+                    "reaching",
+                    "recover",
+                    "recovering",
+                    "run",
+                    "running",
+                    "sad",
+                    "shake_head",
+                    "shock",
+                    "shocked",
+                    "shrug",
+                    "sigh",
+                    "sleep",
+                    "sneak",
+                    "sneaking",
+                    "sweep",
+                    "take",
+                    "talk",
+                    "talking",
+                    "think",
+                    "thinking",
+                    "tiptoe",
+                    "tiptoeing",
+                    "tremble",
+                    "type",
+                    "walk",
+                    "walking",
+                    "wave",
+                    "work"
+                  ]
+                },
+                "emotion": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "prop": {
+                  "type": "string"
+                },
+                "say": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "at": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "seconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

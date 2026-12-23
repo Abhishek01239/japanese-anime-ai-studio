@@ -257,7 +257,8 @@ def _fall(p, u, dur, fd, side, other):
     p.l_shin = p.r_shin = 10 * k
     p.lean = -fd * 28 * k
     p.head = -fd * 10 * k
-    p.l_arm, p.r_arm = 60 + 90 * k + 15 * math.sin(u * 30), 60 + 90 * k - 15 * math.sin(u * 30)
+    flail = 12 * E.smoothstep(min(1.0, u / 0.25)) * math.sin(u * 22)   # fades in: no first-frame snap
+    p.l_arm, p.r_arm = 60 + 90 * k + flail, 60 + 90 * k - flail
     p.l_fore = p.r_fore = 20
     p.emotion = "surprised"
     p.mouth = 0.7
@@ -332,6 +333,25 @@ class Beat:
     side: str | None = None        # which hand acts ("l" / "r"); default: the near one
     blend_in: float | None = None  # seconds to blend in (default: the state's entry time)
     ease: str | None = None        # blend curve (default: the state's)
+
+
+def _align_fk(p: Pose) -> None:
+    """Give an arm that has an IK target matching FK angles (from a nominal shoulder).
+
+    The rig blends FK and IK angles the short way round; when the FK arm points
+    up and the target is low, "short way" flips side mid-blend and the arm pops.
+    With FK already near the IK answer, pose blends interpolate plain numbers and
+    the IK weight only corrects the last few degrees."""
+    from animation.rig2d.ik import two_bone
+    for side, sgn in (("l", -1), ("r", 1)):
+        tgt, w = getattr(p, f"{side}_reach"), getattr(p, f"{side}_reach_w")
+        if tgt is None or w <= 0:
+            continue
+        ia, ifore = two_bone((sgn * 44.0, -224.0), tgt, 150.0, 140.0, "down")[:2]
+        arm = sgn * (ia + p.lean)
+        fore = sgn * (ia - ifore)
+        setattr(p, f"{side}_arm", arm)
+        setattr(p, f"{side}_fore", fore)
 
 
 _SLOPES: dict = {}
@@ -518,25 +538,31 @@ class Performer:
             p.lean = fd * 4 * reach
         elif action == "jump":
             k = u % 1.4
+            arm0, leg0 = p.l_arm, p.l_leg
             if k < 0.25:                            # anticipation
                 c = ease(k / 0.25)
                 p.l_leg = p.r_leg = 10 * c
                 p.l_shin = p.r_shin = 40 * c
                 p.squash = 1 - 0.06 * c
                 p.l_arm = p.r_arm = 20 - 15 * c
-            elif k < 0.85:                          # airborne
+            elif k < 0.85:                          # airborne (arms swing up over 0.22 s)
                 a = (k - 0.25) / 0.6
+                r = E.ease_in_out_cubic(min(1.0, (k - 0.25) / 0.22))
                 p.lift = 170 * math.sin(a * math.pi)
-                p.l_arm = p.r_arm = 150
+                p.l_arm = p.r_arm = 5 + 145 * r
                 p.l_fore = p.r_fore = 10
-                p.l_leg, p.r_leg = 6, 6
-                p.l_shin = p.r_shin = 20
-                p.squash = 1.04
+                p.l_leg = p.r_leg = 10 - 4 * r
+                p.l_shin = p.r_shin = 40 - 20 * r
+                p.squash = 0.94 + 0.10 * r
                 p.emotion = face if face != "neutral" else "happy"
                 p.mouth = 0.5
-            else:                                   # landing
+            else:                                   # landing (arms come down over 0.32 s)
                 c = 1 - ease((k - 0.85) / 0.4)
-                p.l_shin = p.r_shin = 36 * c
+                r = E.ease_in_out_cubic(min(1.0, (k - 0.85) / 0.32))
+                p.l_arm = p.r_arm = 150 + (arm0 - 150) * r
+                p.l_fore = p.r_fore = 10
+                p.l_leg = p.r_leg = 6 + (leg0 - 6) * r
+                p.l_shin = p.r_shin = 20 + (36 * c - 20) * r
                 p.squash = 1 - 0.05 * c
             p.sway = -0.4 if 0.25 < k < 0.85 else 0.2
         elif action == "bow":
@@ -676,6 +702,11 @@ class Performer:
         if key not in cache:
             a = self.action_pose(prev.action, b.start, prev)
             z = self.action_pose(b.action, b.start + 0.25, b)
+            ip = next((k for k, x in enumerate(self.beats) if x is prev), None)
+            if ip is not None:
+                self._keep_hold(a, b.start, ip, prev)   # a carried prop is part of the pose
+            _align_fk(a)                     # measure the swing the blend really makes
+            _align_fk(z)
             moved = max(abs(getattr(a, k) - getattr(z, k)) for k in
                         ("l_arm", "r_arm", "l_fore", "r_fore", "l_leg", "r_leg", "lean", "head"))
             cache[key] = min(self.MAX_BLEND, moved * _peak_slope(b.ease or resolve_state(b.action).ease)
@@ -781,7 +812,14 @@ class Performer:
             w = curve(x) * (E.smoothstep(x / 0.3) if x < 0.3 else 1.0)
             src = self.action_pose(prev.action, t, prev)
             self._keep_hold(src, t, i - 1, prev)       # a carried prop leaves the hand smoothly
+            _align_fk(src)
+            _align_fk(p)
+            released = [sd for sd in ("l", "r") if getattr(src, f"{sd}_reach") is not None
+                        and getattr(p, f"{sd}_reach") is None]
             p = lerp_pose(src, p, w)
+            for sd in released:      # FK already starts on the IK answer: let IK go early,
+                # or IK-weight x FK-lerp makes the arm crawl, then snap at the end
+                setattr(p, f"{sd}_reach_w", getattr(src, f"{sd}_reach_w") * (1 - E.smoothstep(min(1.0, w / 0.25))))
             p.lift = max(0.0, p.lift)
             p.blink = min(1.0, max(0.0, p.blink))
             p.mouth = min(1.0, max(0.0, p.mouth))

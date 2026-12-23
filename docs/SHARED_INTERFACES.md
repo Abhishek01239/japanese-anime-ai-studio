@@ -1,11 +1,13 @@
 # Shared interfaces
 
-Contract version **1.1**, written from the code as it is now. Every agent
+Contract version **1.2**, written from the code as it is now. Every agent
 codes against these definitions. Only the orchestrator changes them: edit
 this file, bump the version, list the affected modules, and add follow-up
 tasks to `AGENT_TASK_BOARD.md`.
 
 Changes in 1.1 (Agent 1): `ik.two_bone(..., min_angle=12)` joint limit; transition blend time is derived from limb travel (`Performer._blend_for`); carrying hands keep `hold_at` through non-IK states; blinks are fully shut for ≥ 0.07 s. Affects: `shorts/choreo.py` (it now passes `hold_at`/`side` on walk and hold beats while carrying).
+
+Changes in 1.2 (Agent 2): the third act is `subplot` (the sneaky subplot); `twist`, `sneak`, `intro`, `ending`, `punchline` are accepted aliases. Beats take `timing` (comic timing devices) and `callback`; sfx/vfx take `"on": "punchline"`. The timeline gains `actions`, `transitions`, `acts`, word-level caption timing (`CaptionEvent.words`), `events()`, `camera_keys()`, `to_json()` and `pacing_report()`. A JSON Schema lives in `schemas/story.schema.json` (`shorts/story_schema.py`). Affects: `shorts/captions.py` (it now reads `ev.words`), `agents/team.py` (the critic runs the schema and pacing checks).
 
 ## 1. Video targets
 
@@ -49,8 +51,10 @@ All lengths are floats, and y points down everywhere.
 ## 3. Story format (input)
 
 This is a JSON object. `shorts/skit.py:_clean` normalizes it and
-`shorts/timeline.py:validate` checks it. The full schema is
-`skit.SCHEMA_HINT`. Required keys are marked ★.
+`shorts/timeline.py:validate` checks it. The machine-readable schema is
+`schemas/story.schema.json` (`shorts/story_schema.check_story` runs it plus
+`validate`); the LLM prompt version is `skit.SCHEMA_HINT`. Required keys are
+marked ★. Check a file with `python scripts/validate_short_story.py my.json`.
 
 ```jsonc
 {
@@ -64,29 +68,35 @@ This is a JSON object. `shorts/skit.py:_clean` normalizes it and
     {"id": "box",   "kind": "pizza_box", "on": "table"},
     {"id": "slice", "kind": "pizza_slice", "in": "box"}],
   "beats": [{                      // ★ 1–40, played in order
-    "act": "hook|escalation|twist|climax|outro",
+    "act": "hook|escalation|subplot|climax|outro",   // twist → subplot
     "seconds": 2.5,                // ★ > 0 (cleaned to 0.4–8)
+    "timing": ["anticipation|pause|hold|fast|delayed_punchline|interrupt|callback"],
+    "callback": 3,                 // with "callback": index of an earlier beat to echo
     "camera": "wide|establish|medium|close|punch|reaction|follow|pan",
     "focus": "Max", "transition": "smooth|cut|whip",
     "caption": "*ONE* slice left…", "caption_style": "pop|bounce|shake|slide|typewriter|emphasis|fade",
-    "sfx": [{"name": "vine_boom", "at": 0.0, "volume": 1.0}],
+    "sfx": [{"name": "vine_boom", "at": 0.0, "volume": 1.0}],   // or "on": "punchline"
     "vfx": [{"kind": "exclaim", "who": "Max", "at": 0.0, "seconds": 0.9, "anchor": "head"}],
     "actions": [{"who": "Max", "do": "grab", "emotion": "joyful",
-                 "target": "slice", "to": "table", "at": 0.0, "say": "…"}]
+                 "target": "slice", "to": "table", "at": 0.0, "seconds": 1.2, "say": "…"}]
   }]
 }
 ```
 
-**Five-act structure** (`timeline.ACT_WINDOWS`): hook 0–5 s, escalation 5–35 s, twist 35–48 s, climax 48–55 s, outro 55–60 s (it should end on the opening framing so it loops).
+**Five-act structure** (`timeline.ACT_WINDOWS`): hook 0–5 s, escalation 5–35 s, subplot 35–48 s, climax 48–55 s, outro 55–60 s (it should end on the opening framing so it loops). Acts must appear in this order.
+
+**Comic timing** (`timeline.apply_comic_timing`, run first by `compile_story`, idempotent): `anticipation` +0.25 s wind-up before the actions; `pause` +0.4 s reaction pause before actions, caption and sounds; `hold` +0.6 s and never shortened by fitting; `fast` ×0.75 with a cut and never stretched; `delayed_punchline` holds the last caption word 0.6 s; `interrupt` ×0.7, next beat cuts in, record scratch; `callback` repeats an earlier beat's camera, caption style and sounds.
 
 **Validation errors.** `validate()` returns a list of problem strings, and `compile_story` raises `TimelineError(problems)` if the list is not empty. It reports:
-- no characters, duplicate names or duplicate prop ids
-- no beats, or a beat with a duration ≤ 0
-- an unknown focus, actor, `target`, `to` place, VFX character, or prop `on` / `in` reference
-- negative `at`, SFX or VFX times
-- overlapping actions for the same character within a beat
+- no title or characters, duplicate names or duplicate prop ids
+- no beats, a beat that is not an object, or an invalid duration (≤ 0, not a number)
+- an unknown act, or acts out of order; unknown camera, transition, caption style, timing device; a callback that does not point to an earlier beat
+- an unknown focus, actor, `target`, `to` place, VFX character, or prop `on` / `in` reference; walking to oneself
+- an unknown action / animation state (`animation.rig2d.states.resolve`), VFX kind or sound name
+- negative `at`, SFX or VFX times; an action that starts after its beat ends or runs past it; sounds or VFX after the beat ends
+- overlapping actions for the same character; two characters handling the same prop at once
 - in production mode, a total duration outside 55–60 s
-- a sound, VFX, caption or voice line outside the video
+- a sound, VFX, caption, caption word or voice line outside the video
 
 ## 4. Timeline (compiled)
 
@@ -97,10 +107,14 @@ All times are in seconds from the start of the video.
 |---|---|
 | `Timeline` | `title, fps, duration, beats` (cleaned beats plus `start` / `end`), `shots, captions, sounds, vfx, lines, music`; property `frames` |
 | `Shot` | `start, end, kind` (camera name), `focus, transition` |
-| `CaptionEvent` | `text, start, end, style` |
+| `CaptionEvent` | `text, start, end, style, words` (list of `WordTiming(text, start, end, emphasis)`) |
+| `ActionEvent` | `who, action, state` (resolved animation state), `start, end, emotion, to, target, say, beat` |
+| `TransitionEvent` | `t, kind` (smooth, cut, whip), `from_shot, to_shot` |
 | `SoundEvent` | `name, t, volume=1.0, speed=1.0` |
 | `VfxEvent` | `kind, start, end, who="", anchor="head"` (one of head, hand, mouth, feet, body, screen, world), `pos=None` (world px), `scale, rotation` (degrees), `opacity, ease, seed` |
 | `Line` | `who, text, start, end, wav=""` (an empty `wav` means a bubble only, with a synthetic mouth flap) |
+
+`Timeline` also has `actions, transitions, acts` (`{act: (start, end)}`), `camera_keys()` (one key per shot), `events()` (every event as a dict with `type, start, end, start_frame, end_frame`, sorted, deterministic) and `to_json()`. `pacing_report(tl)` returns beat statistics and warnings (monotonous beats, acts off their windows, a soft climax).
 
 Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "wav", "text"}}`. A beat is never shorter than its line plus 0.5 s. In production, `fit_duration` scales beat lengths (0.7–1.6×) to land inside 55–60 s.
 
@@ -198,7 +212,7 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
 - **Captions** (`captions.CaptionRenderer.draw(canvas, ev, t, avoid_rects)`):
   - Inter Black (or DejaVu Sans Bold), white with a dark outline.
   - `*word*` marks emphasis in yellow.
-  - Words appear in sequence, styled as in §3.
+  - Words appear at their `ev.words` times (word-level timing from `timeline.word_timings`), styled as in §3; a delayed punchline word waits for its time.
   - Placement: the top safe zone (y ≥ 250), or the bottom zone (bottom ≤ 1500) when the caption would cover the focus face. Side margin 70.
 - **Bubbles:** `BubbleRenderer.draw(canvas, x, y, text, start, end, t)` pops in and reveals words as the line plays.
 

@@ -111,7 +111,7 @@ animation/
   rig2d/actions.py       Performer uses states.py + squash springs
 shorts/
   timeline.py            60 s story schema → absolute, frame-indexed Timeline + validation
-  stories.py             reusable 5-act templates (hook/escalation/twist/climax/outro)
+  stories.py             reusable 5-act templates (hook/escalation/subplot/climax/outro)
   props.py               world props (table, chair, pizza box/slice, cup, phone, door, gift,
                          laptop, food) with state + ownership; interaction compiler
                          (approach→reach→grab→lift→hold→consume/release/drop)

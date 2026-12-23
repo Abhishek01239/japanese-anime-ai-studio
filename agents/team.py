@@ -39,7 +39,7 @@ CRITIC_SYS = ("You are the story critic of a stickman comedy YouTube Shorts stud
 
 # --------------------------------------------------------------------------- story
 def write_story(task, llm: LLM, idea: str, rng: random.Random, template_name: str | None):
-    from shorts.skit import IDEAS, SCHEMA_HINT, _clean
+    from shorts.skit import IDEAS, SCHEMA_HINT
     from shorts.stories import template
     if template_name:
         task.report["source"] = f"template:{template_name}"
@@ -56,30 +56,41 @@ def write_story(task, llm: LLM, idea: str, rng: random.Random, template_name: st
         task.report["source"] = f"template:{name} (Groq unavailable)"
         return template(name)
     task.report["source"] = "groq"
-    return _clean(draft)
+    return draft            # raw: the critic judges what the writer really wrote
 
 
-def critique(task, llm: LLM, story: dict, mode: str, rounds: int = 2):
-    """Validate, then (with Groq) review and let the writer revise up to `rounds` times."""
+def critique(task, llm: LLM, story: dict, mode: str, rounds: int = 2, fallback: bool = True):
+    """Schema + semantic validation and comic pacing, then (with Groq) a review; the
+    writer revises up to `rounds` times. An invalid generated story is replaced by a
+    built-in one; an invalid story file (fallback=False) stops the run."""
+    import copy
     from shorts.skit import SCHEMA_HINT, _clean
     from shorts.stories import template
-    from shorts.timeline import validate
+    from shorts.story_schema import check_story
+    from shorts.timeline import TimelineError, _f, compile_story, pacing_report
 
     def hard_problems(s):
-        p = validate(s, mode="draft")
-        total = sum(b["seconds"] for b in s["beats"])
+        p = check_story(s)
+        total = sum(_f(b.get("seconds"), 0.0) or 0.0 for b in s.get("beats") or [] if isinstance(b, dict))
         if not 35 <= total <= 75:
             p.append(f"length {total:.0f}s is outside 35-75 s (it is fitted to 55-60 s later)")
         return p
 
+    def pacing(s):
+        try:
+            return pacing_report(compile_story(copy.deepcopy(_clean(s)), 30, mode="preview"))["warnings"]
+        except Exception:  # noqa: BLE001 - pacing is advice only
+            return []
+
     history = []
     for r in range(rounds + 1):
         problems = hard_problems(story)
+        advice = pacing(story) if not problems else []
         review = None
         if llm.available:
-            review = llm.json(CRITIC_SYS, json.dumps({"story": story, "validator_problems": problems})[:20000],
-                              temperature=0.2)
-        notes = list(problems) + list((review or {}).get("notes", []))[:6]
+            review = llm.json(CRITIC_SYS, json.dumps({"story": story, "validator_problems": problems,
+                                                      "pacing_advice": advice})[:20000], temperature=0.2)
+        notes = list(problems) + advice + list((review or {}).get("notes", []))[:6]
         approved = not problems and (review is None or bool(review.get("approved", True))
                                      or float(review.get("score", 0) or 0) >= 7)
         history.append({"round": r, "problems": len(problems), "score": (review or {}).get("score"),
@@ -91,12 +102,20 @@ def critique(task, llm: LLM, story: dict, mode: str, rounds: int = 2):
                            temperature=0.6)
         if revised is None:
             break
-        story = _clean(revised)
+        story = revised
     task.report["rounds"] = len(history)
     task.report["review"] = history[-1]
-    if hard_problems(story):
-        task.report["fallback"] = "invalid after review: used the built-in story"
+    problems = hard_problems(story)
+    if problems:
+        if not fallback:
+            task.problems.extend(problems[:8])
+            raise TimelineError(problems)
+        task.report["fallback"] = f"invalid after review ({problems[0][:60]}): used the built-in story"
         story = template("last_slice")
+    else:
+        advice = pacing(story)
+        if advice:
+            task.report["pacing"] = "; ".join(advice)[:120]
     return story
 
 
@@ -156,6 +175,11 @@ def scene_check(task, short, fps: int = 10):
         shot = next((s for s in short.tl.shots if s.start <= t < s.end), None)
         if not shot or shot.focus not in short.performers:
             continue
+        settle = {"smooth": 0.45, "whip": 0.2}.get(shot.transition, 0.0)
+        if shot.kind in ("punch", "reaction"):
+            settle = max(settle, 0.2)
+        if t - shot.start < settle:
+            continue                                   # camera still moving to the new framing
         x = short.performers[shot.focus].x_at(t)
         if short.stage.is_offscreen(x):
             continue                                   # walked off on purpose
@@ -187,7 +211,7 @@ def audio_check(task, short):
             task.problems.append(f"sound {ev.name}: {e}")
     task.report["sound events"] = len(short.tl.sounds)
     task.report["origins"] = origins
-    task.report["music beds"] = len(short.tl.music)
+    task.report["music beds"] = len((short.tl.music or {}).get("beds") or ([short.tl.music] if short.tl.music else []))
 
 
 # --------------------------------------------------------------------------- QA
@@ -221,8 +245,15 @@ def run_team(out: Path, mode: str = "preview", template_name: str | None = None,
     else:
         story = board.run(board.task("2 Story writer", "write the story"),
                           lambda t: write_story(t, llm, idea, rng, template_name))
-    story = board.run(board.task("2 Story critic", "validate and review the story"),
-                      lambda t: critique(t, llm, story, mode, rounds=2 if llm.available else 0))
+    from shorts.timeline import TimelineError
+    try:
+        story = board.run(board.task("2 Story critic", "validate and review the story"),
+                          lambda t: critique(t, llm, story, mode, rounds=2 if llm.available else 0,
+                                             fallback=not story_file))
+    except TimelineError as e:
+        log("[orchestrator] the story file is invalid:\n  - " + "\n  - ".join(e.problems))
+        board.publish_summary()
+        return 1
 
     m = MODES[mode]
     settings = None

@@ -139,10 +139,17 @@ class CaptionRenderer:
         c.translate(shake_x, shake_y)
         chars_shown = int(u * 24) if style == "typewriter" else 10 ** 6
         shown = 0
+        timed = getattr(ev, "words", None) or []
+        timed = timed if len(timed) == n else []          # word timing from the timeline
         for i, w in enumerate(words):
-            t0 = i * per_word if style in ("pop", "bounce", "fade", "shake", "typewriter") else 0.0
+            if timed:
+                t0 = timed[i].start - ev.start
+            else:
+                t0 = i * per_word if style in ("pop", "bounce", "fade", "shake", "typewriter") else 0.0
             k = u - t0
             if k < 0:
+                if timed:
+                    continue                              # a delayed word may come later
                 break
             line_w = widths[w.line]
             x = LOGICAL_W / 2 - line_w / 2 + w.x
@@ -157,7 +164,9 @@ class CaptionRenderer:
             if w.emph and style in ("emphasis", "shake", "pop", "bounce"):
                 scale *= 1 + 0.07 * math.sin(u * 9)
             text_w = w.text
-            if style == "typewriter":
+            if style == "typewriter" and timed:
+                text_w = w.text[:max(1, int(k / 0.035) + 1)]
+            elif style == "typewriter":
                 left = chars_shown - shown
                 if left <= 0:
                     break

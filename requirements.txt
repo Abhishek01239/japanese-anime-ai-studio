@@ -9,3 +9,4 @@ onnxruntime>=1.16
 opencv-python-headless>=4.8,<5
 kaggle>=1.6  # free GPU animation via Kaggle kernels
 six  # imported by the kaggle CLI but not declared as its dependency
+jsonschema>=4.0  # story JSON Schema checks (shorts/story_schema.py)

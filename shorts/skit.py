@@ -41,7 +41,10 @@ SFX = ["none", "whoosh", "pop", "footstep_sneak", "munch", "vine_boom", "record_
        "anger_steam", "sad_trombone", "impact", "jump", "fall", "notification", "laughter",
        "transition", "boing", "thud", "slurp", "ding", "footsteps", "crash", "snore", "gasp",
        "laugh", "drumroll", "click", "suspense"]
-ACTS = ["hook", "escalation", "twist", "climax", "outro"]
+ACTS = ["hook", "escalation", "subplot", "climax", "outro"]
+ACT_ALIASES = {"twist": "subplot", "sneaky_subplot": "subplot", "sneak": "subplot",
+               "intro": "hook", "ending": "outro", "punchline": "climax"}
+TIMING = ["anticipation", "pause", "hold", "fast", "delayed_punchline", "interrupt", "callback"]
 CAPTION_STYLES = ["pop", "bounce", "shake", "slide", "typewriter", "emphasis", "fade"]
 
 SCHEMA_HINT = f"""Return JSON only, in this shape:
@@ -62,8 +65,13 @@ SCHEMA_HINT = f"""Return JSON only, in this shape:
       "camera": one of {CAMERAS},     # punch/reaction = fast zoom on a reaction
       "focus": character name or "",
       "transition": "smooth" | "cut" | "whip",
+      "timing": list of comic devices from {TIMING},   # optional; e.g. ["pause"] before a
+                                      # reaction, ["hold"] after a gag, ["fast"] for quick action,
+                                      # ["delayed_punchline"] makes the last caption word land late,
+                                      # ["interrupt"] cuts the beat off with a record scratch
+      "callback": index of an earlier beat to echo (with "callback" timing), optional,
       "vfx": [{{"kind": one of {VFX}, "who": name, "at": seconds into the beat}}],
-      "sfx": [{{"name": one of {SFX[1:]}, "at": seconds into the beat}}],
+      "sfx": [{{"name": one of {SFX[1:]}, "at": seconds into the beat, "on": "punchline" (optional)}}],
       "actions": [{{"who": name, "do": one of {ACTIONS},
                     "emotion": one of {EMOTIONS},
                     "to": a spot, a prop id or a character (walk / run / sneak / tiptoe only),
@@ -73,9 +81,10 @@ SCHEMA_HINT = f"""Return JSON only, in this shape:
 A 55-60 second story in five acts, 18-28 beats:
   hook 0-5 s (instant visual hook, both characters, a strong reaction),
   escalation 5-35 s (the conflict grows: several visual gags, changing camera),
-  twist 35-48 s (a sneaky secondary action: sneak / tiptoe, someone notices),
+  subplot 35-48 s (a sneaky secondary action: sneak / tiptoe, someone notices),
   climax 48-55 s (the punchline: big reaction, punch zoom, impact sound),
   outro 55-60 s (a quick closing caption; end on the same framing as the start so it loops).
+Vary the pacing: mix quick 1-1.5 s beats with 3-4 s holds; never five equal beats in a row.
 Interactions are physical: walk "to" the prop first, then "open" a box, "grab" an item,
 "eat" it (bites with crumbs) or "drop" it. Only things that can be drawn appear: the listed
 characters (every person must be one of them; no animals) and the listed props."""
@@ -232,19 +241,31 @@ def _clean(skit: dict) -> dict:
                    "target": a.get("target") if a.get("target") in ids else ""}
             if a.get("at") is not None:
                 act["at"] = _num(a.get("at"), 0.0, 0.0, 6.0)
+            if a.get("seconds") is not None:
+                act["seconds"] = _num(a.get("seconds"), 1.0, 0.2, 8.0)
             acts.append(act)
         sfx = b.get("sfx")
         if isinstance(sfx, list):
             sfx = [{"name": x["name"], "at": _num(x.get("at"), 0.0, 0.0, 6.0),
-                    "volume": _num(x.get("volume"), 1.0, 0.05, 2.0)}
+                    "volume": _num(x.get("volume"), 1.0, 0.05, 2.0),
+                    **({"on": "punchline"} if x.get("on") == "punchline" else {})}
                    for x in sfx if isinstance(x, dict) and x.get("name") in SFX[1:]]
         else:
             sfx = sfx if sfx in SFX else "none"
         vfx = [{"kind": v["kind"], "who": v.get("who") if v.get("who") in names else "",
                 "at": _num(v.get("at"), 0.0, 0.0, 6.0),
-                **({"seconds": _num(v.get("seconds"), 1.0, 0.2, 8.0)} if v.get("seconds") else {})}
+                **({"seconds": _num(v.get("seconds"), 1.0, 0.2, 8.0)} if v.get("seconds") else {}),
+                **({"on": "punchline"} if v.get("on") == "punchline" else {})}
                for v in (b.get("vfx") or []) if isinstance(v, dict) and v.get("kind") in VFX]
-        beats.append({"act": b.get("act") if b.get("act") in ACTS else "",
+        act = ACT_ALIASES.get(b.get("act"), b.get("act"))
+        timing = b.get("timing") or []
+        timing = [timing] if isinstance(timing, str) else timing
+        extra = {}
+        if [x for x in timing if x in TIMING]:
+            extra["timing"] = [x for x in timing if x in TIMING]
+        if isinstance(b.get("callback"), int) and 0 <= b["callback"] < len(beats):
+            extra["callback"] = b["callback"]
+        beats.append({"act": act if act in ACTS else "",
                       "seconds": _num(b.get("seconds"), 2.0, 0.4, 8.0),
                       "caption": str(b.get("caption") or "")[:70],
                       "caption_style": b.get("caption_style") if b.get("caption_style") in CAPTION_STYLES else "pop",
@@ -252,7 +273,7 @@ def _clean(skit: dict) -> dict:
                       "focus": b.get("focus") if b.get("focus") in names else "",
                       "transition": b.get("transition") if b.get("transition") in ("smooth", "cut", "whip") else "smooth",
                       "effect": b.get("effect") if b.get("effect") in EFFECTS else "none",
-                      "vfx": vfx, "sfx": sfx, "actions": acts})
+                      "vfx": vfx, "sfx": sfx, "actions": acts, **extra})
     if not beats:
         raise ValueError("skit has no beats")
     loc = str(skit.get("location") or "street").lower()

@@ -232,7 +232,7 @@ The stickman pipeline can also make **55–60 s production Shorts**:
 |---|---|---|
 | `hook` | 0–5 s | an instant visual hook and a strong reaction |
 | `escalation` | 5–35 s | the conflict grows, with several gags and camera changes |
-| `twist` | 35–48 s | a sneaky secondary action that someone notices |
+| `subplot` | 35–48 s | the sneaky subplot: a secondary action that someone notices (`twist` is accepted too) |
 | `climax` | 48–55 s | the punchline: punch zoom, impact sound |
 | `outro` | 55–60 s | ends on the opening framing so the video loops |
 
@@ -246,6 +246,8 @@ python scripts/render_video.py --mode production --story my_story.json
 python scripts/render_video.py --mode production --idea "monday mornings"   # needs GROQ_API_KEY
 python scripts/render_video.py --mode production --voices          # speak lines with local TTS
 python scripts/validate_video.py output/youtube_short.mp4 --frames 1800 --loudness
+python scripts/validate_short_story.py my_story.json               # schema + timeline checks, pacing
+python scripts/validate_short_story.py --template pizza_heist --timeline events.json
 python make_short.py --mode production --template last_slice
 ```
 
@@ -260,7 +262,9 @@ It exits with code 1 if validation fails. `make_short.py` writes to
 `data/shorts/<key>/`.
 
 Built-in templates are in `shorts/stories.py`: `last_slice` (two friends
-fight over the last slice of pizza) and `gift_swap`. Without a template,
+fight over the last slice of pizza), `gift_swap` and `pizza_heist` (one has
+pizza, the other pretends not to care, steals a slice and is caught; it uses
+every comic timing device). Without a template,
 story file or idea, `last_slice` is used.
 
 ### Story schema (production)
@@ -284,14 +288,18 @@ drops anything outside the vocabulary.
     "sfx": [{"name": "pop", "at": 0.05}],
     "vfx": [{"kind": "exclaim", "who": "Max", "at": 0.0, "seconds": 1.0}],
     "actions": [{"who": "Max", "do": "idle", "emotion": "curious"}]},
-   {"act": "twist", "seconds": 3, "camera": "medium", "focus": "Max",
-    "actions": [{"who": "Max", "do": "grab", "emotion": "joyful", "target": "slice"}]}]}
+   {"act": "subplot", "seconds": 3, "camera": "medium", "focus": "Max", "timing": ["anticipation"],
+    "actions": [{"who": "Max", "do": "grab", "emotion": "joyful", "target": "slice"}]},
+   {"act": "climax", "seconds": 3, "camera": "punch", "timing": ["delayed_punchline"],
+    "caption": "Whole. *slice.*", "sfx": [{"name": "vine_boom", "on": "punchline"}],
+    "actions": [{"who": "Zoe", "do": "shock"}]}]}
 ```
 
 Field values:
 - **`characters[].home`**: a spot. **`depth`**: `rear`, `main` (the default) or `front`, which picks the draw layer.
 - **`props[]`**: `kind` is one of table, chair, pizza_box, pizza_slice, cup, phone, laptop, gift_box, door, food or plate. Place a prop with `at` (a spot), `on` (another prop) or `in` (another prop; it is hidden until the parent is opened).
-- **`beats[].act`**: hook, escalation, twist, climax or outro.
+- **`beats[].act`**: hook, escalation, subplot, climax or outro, in that order (`twist` means subplot).
+- **`beats[].timing`**: comic timing devices: anticipation, pause, hold, fast, delayed_punchline, interrupt, callback (with `"callback": <earlier beat index>`). See `docs/STORY_TIMELINE.md`.
 - **`caption_style`**: pop, bounce, shake, slide, typewriter, emphasis or fade. Wrap one word in `*asterisks*` to emphasise it.
 - **`camera`**: wide, establish, medium, close, punch, reaction, follow or pan.
 - **`transition`**: smooth, cut or whip.
