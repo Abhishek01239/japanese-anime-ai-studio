@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       genre:
-        description: Anime genre
+        description: Story genre
         type: choice
         options: [action, adventure, fantasy, romance, mystery, horror, science_fiction, slice_of_life, supernatural]
         default: adventure
@@ -44,12 +44,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
         with:
           python-version: "3.11"
       - name: Install system tools (CPU only; no GPU on this runner)
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng libegl1
       - name: Install Python dependencies
         run: pip install -r requirements.txt
       - name: Free disk space for ComfyUI models
@@ -59,12 +61,12 @@ jobs:
           df -h . | tail -1
       - name: Cache ComfyUI checkpoint
         if: ${{ inputs.comfyui_cpu != 'false' }}
-        uses: actions/cache@v4
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ComfyUI/models/checkpoints
           key: comfyui-checkpoint-animagine-xl-3.1-v1
       - name: Cache free anime helper models (upscaler, cutout, face detector)
-        uses: actions/cache@v4
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: |
             ComfyUI/models/upscale_models
@@ -79,7 +81,7 @@ jobs:
       # Caching only checkpoint.json made the next run redo finished
       # scenes. tmp/ holds throwaway frame chunks, so it is excluded.
       - name: Cache production state (checkpoint, story, audio, scenes, output)
-        uses: actions/cache@v4
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: |
             data/production
@@ -115,14 +117,16 @@ jobs:
           # passed through env, never pasted into the script: story text is untrusted input
           ANIME_STORY: ${{ inputs.story }}
           ANIME_STORY_FILE: ${{ inputs.story_file }}
+          ANIME_DEMO: ${{ inputs.demo }}
+          ANIME_EPISODE_KEY: ${{ inputs.episode_key }}
         run: |
-          ARGS=""
-          if [ "${{ inputs.demo }}" = "true" ]; then ARGS="$ARGS --demo"; fi
-          if [ -n "${{ inputs.episode_key }}" ]; then ARGS="$ARGS --episode-key ${{ inputs.episode_key }}"; fi
-          python main.py $ARGS
+          args=()
+          if [ "$ANIME_DEMO" = "true" ]; then args+=(--demo); fi
+          if [ -n "$ANIME_EPISODE_KEY" ]; then args+=(--episode-key "$ANIME_EPISODE_KEY"); fi
+          python main.py "${args[@]}"
       - name: Upload final video and logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: anime-episode
           path: |

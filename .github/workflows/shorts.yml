@@ -1,0 +1,72 @@
+name: Stickman Shorts
+
+on:
+  workflow_dispatch:
+    inputs:
+      idea:
+        description: "What the skit is about (blank = Groq picks a relatable idea)"
+        required: false
+        default: ""
+      count:
+        description: How many Shorts to make
+        required: false
+        default: "3"
+  schedule:
+    - cron: "17 14 * * *"  # daily, 14:17 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stickman-shorts
+  cancel-in-progress: false
+
+jobs:
+  shorts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-render
+      - name: Cache voice models
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: models/kokoro
+          key: kokoro-model-files-v1.1
+      - name: Cache generated sound effects
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: data/sfx_cache
+          key: sfx-cache-${{ hashFiles('assets/sfx/manifest.json', 'audio/sfx_synth.py') }}
+      - name: Make Shorts
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          # passed through env, never pasted into the script: idea text is untrusted input
+          SHORT_IDEA: ${{ inputs.idea }}
+          SHORT_COUNT: ${{ inputs.count || '3' }}
+        # the free agent team: Groq writer + critic, motion/scene/audio checks, render, QA
+        run: |
+          case "$SHORT_COUNT" in ''|*[!0-9]*) echo "::error::count must be a number"; exit 1;; esac
+          fail=0
+          for i in $(seq 1 "$SHORT_COUNT"); do
+            python scripts/run_agents.py --mode production --idea "$SHORT_IDEA" --voices \
+              --out "output/short_$i" --seed "$i" || fail=1
+          done
+          exit $fail
+      - name: Upload Shorts
+        if: always()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: stickman-shorts
+          path: |
+            output/short_*/youtube_short.mp4
+            output/short_*/story.json
+            output/short_*/validation.json
+            output/short_*/agent_board.md
+            output/short_*/contact_sheet.png
+          retention-days: 14
+          if-no-files-found: ignore

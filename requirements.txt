@@ -1,5 +1,6 @@
 requests>=2.31
 Pillow>=10.0
+skia-python>=87.5
 numpy>=1.26
 kokoro-onnx>=0.4.9
 soundfile>=0.12
@@ -8,3 +9,4 @@ onnxruntime>=1.16
 opencv-python-headless>=4.8,<5
 kaggle>=1.6  # free GPU animation via Kaggle kernels
 six  # imported by the kaggle CLI but not declared as its dependency
+jsonschema>=4.0  # story JSON Schema checks (shorts/story_schema.py)

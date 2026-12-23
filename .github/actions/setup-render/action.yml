@@ -1,0 +1,73 @@
+name: Set up the Shorts renderer
+description: >
+  Python 3.11 with the hash-locked render dependencies (pip cache keyed on the
+  lockfile), FFmpeg from Ubuntu's signed apt repository, fonts, and checks:
+  FFmpeg version, encoders and filters, Python imports, free disk space.
+  The project is Python only: there are no npm packages or browsers to install.
+inputs:
+  min-free-gb:
+    description: Fail when less free disk space than this (GB) is available
+    default: "5"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+      with:
+        python-version: "3.11"
+        cache: pip
+        cache-dependency-path: requirements/render.lock
+
+    - name: Install FFmpeg and fonts (apt)
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q --no-install-recommends ffmpeg libegl1 fonts-inter fonts-dejavu-core espeak-ng
+
+    - name: Check FFmpeg
+      shell: bash
+      run: |
+        ffmpeg -version | head -n 1
+        ver=$(ffmpeg -version | head -n 1 | sed -E 's/^ffmpeg version n?([0-9]+)\..*/\1/')
+        case "$ver" in ''|*[!0-9]*) echo "::error::cannot read the FFmpeg version"; exit 1;; esac
+        if [ "$ver" -lt 5 ]; then echo "::error::FFmpeg $ver is too old (need 5 or newer)"; exit 1; fi
+        ffmpeg -hide_banner -encoders 2>/dev/null | grep -qw libx264 || { echo "::error::FFmpeg has no libx264"; exit 1; }
+        ffmpeg -hide_banner -encoders 2>/dev/null | grep -qE '^ A.* aac ' || { echo "::error::FFmpeg has no AAC encoder"; exit 1; }
+        for f in loudnorm sidechaincompress alimiter amix adelay aloop atrim aresample ebur128 apad anullsrc; do
+          ffmpeg -hide_banner -filters 2>/dev/null | grep -qw "$f" || { echo "::error::FFmpeg is missing the $f filter"; exit 1; }
+        done
+        ffprobe -version | head -n 1
+
+    - name: Install Python dependencies (hash-checked)
+      shell: bash
+      run: python -m pip install --disable-pip-version-check --require-hashes -r requirements/render.lock
+
+    - name: Check Python imports
+      shell: bash
+      run: |
+        python - <<'PY'
+        import importlib, sys
+        missing = []
+        for m in ("skia", "numpy", "PIL", "requests", "jsonschema", "soundfile", "kokoro_onnx", "onnxruntime", "pytest"):
+            try:
+                importlib.import_module(m)
+            except Exception as e:  # noqa: BLE001
+                missing.append(f"{m}: {e}")
+        if missing:
+            for x in missing:
+                print(f"::error::cannot import {x}")
+            sys.exit(1)
+        import skia, numpy
+        print("python", sys.version.split()[0], "| skia", skia.__version__, "| numpy", numpy.__version__)
+        PY
+
+    - name: Check disk space
+      shell: bash
+      env:
+        MIN_FREE_GB: ${{ inputs.min-free-gb }}
+      run: |
+        df -h .
+        free_kb=$(df --output=avail -k . | tail -n 1)
+        if [ "$free_kb" -lt $((MIN_FREE_GB * 1024 * 1024)) ]; then
+          echo "::error::only $((free_kb / 1024 / 1024)) GB free, need ${MIN_FREE_GB} GB"; exit 1
+        fi
+        echo "CPUs: $(nproc), memory: $(free -m | awk '/Mem:/ {print $2 " MB total, " $7 " MB available"}')"
