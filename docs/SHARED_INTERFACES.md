@@ -1,11 +1,13 @@
 # Shared interfaces
 
-Contract version **1.5**, written from the code as it is now. Every agent
+Contract version **1.6**, written from the code as it is now. Every agent
 codes against these definitions. Only the orchestrator changes them: edit
 this file, bump the version, list the affected modules, and add follow-up
 tasks to `AGENT_TASK_BOARD.md`.
 
 Changes in 1.1 (Agent 1): `ik.two_bone(..., min_angle=12)` joint limit; transition blend time is derived from limb travel (`Performer._blend_for`); carrying hands keep `hold_at` through non-IK states; blinks are fully shut for ≥ 0.07 s. Affects: `shorts/choreo.py` (it now passes `hold_at`/`side` on walk and hold beats while carrying).
+
+Changes in 1.6 (Agent 6): CI interface (§13): `scripts/ci/plan_render.py` freezes the story and writes `plan.json` with contiguous shards; shards render with `render_video.py --story --start --seconds --name shard_NN`; `scripts/ci/join_shards.py` joins them with one soundtrack. `shorts.render._batches` folds a final batch shorter than `MIN_TAIL` (8) frames into the previous one (a few-frame segment has no B-frame delay, and joined it skewed ffprobe's average frame rate). Shorts workflows install `requirements/render.lock` (hashed, CPython 3.11). Affects: `shorts/render.py` (cross-owner edit, X08).
 
 Changes in 1.5 (Agent 5): the preview encodes with `-preset veryfast -crf 23` (production keeps medium / 20); `render_short` gains `backend` (`segments` | `frames`), `start` / `seconds` (partial renders), `preset` / `crf`, `max_memory_mb`, `validate` and a test hook `inject`; workers come from the usable CPUs (affinity, cgroup quota) capped by memory; batches are proven to cover every frame once; a dead worker rebuilds the pool with half the workers; every segment or PNG is validated before the join, and the MP4 after the mux; failures raise `RenderError` (a `RuntimeError`); temp files are removed on failure too. `check()` also checks AAC 48 kHz stereo, audio/video duration within 1.5 frames, the MP4 container, and reports `av_drift`, `brand`, `tags`. `<out>.json` gains a `render` block (timings, retries, memory peaks) and `validation`. Affects: nobody's code (the old call `render_short(short, out, workers=…)` works unchanged).
 
@@ -289,3 +291,19 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
 - **Optional features** (TTS voices, Groq, the Inter font) degrade with a log line, never silently: bubbles only, built-in story, DejaVu Sans Bold.
 - **Entry points:** they exit with code 1 when rendering or validation fails, and `validation.json` lists the problems. Never report success without a passing `check()`.
 - **Logs:** `[module] message` lines. `scripts/render_video.py` mirrors them to `<out>/render.log`.
+
+## 13. CI interface (Agent 6)
+
+- **`scripts/ci/plan_render.py --mode M --template T [--idea TEXT] [--shards 1-4] [--preview-seconds S] [--voices true|false] --out plan`:**
+  - writes `plan/story.json`: the critic's story, which every later job compiles again;
+  - writes `plan/plan.json`: `{mode, width, height, fps, duration, frames, full_frames, partial, title, shards: [{index, name, start_frame, end_frame, start, seconds}]}`;
+  - with `GITHUB_OUTPUT`, also writes `matrix`, `frames`, `duration` and `shards`.
+  Shards are contiguous, cover `0 … frames-1` once, and hold at least 2 s each. `start` and `seconds` are exact multiples of 1/fps.
+- **Shard render:** `python scripts/render_video.py --mode M --story plan/story.json --start <start> --seconds <seconds> --name <name> --out shards`. It writes `shards/<name>.mp4` and `.json` (whose `render.start_frame` / `end_frame` must equal the plan).
+- **`scripts/ci/join_shards.py --plan plan --shards shards --out output`:**
+  - re-checks the shards;
+  - mixes the soundtrack once and joins with `-c copy`;
+  - writes `youtube_short.mp4`, `.json` and `validation.json`;
+  - exits 1 on any problem.
+- **`scripts/ci/summary.py --out output`:** writes the job summary and `::error::` annotations.
+- **Artifact:** `youtube-shorts-video` holds `youtube_short.mp4`, `youtube_short.json`, `story.json`, `validation.json`, `render.log` (plus the agent board and contact sheet).

@@ -1,0 +1,16 @@
+# Direct dependencies of the Shorts render path (scripts/run_agents.py,
+# scripts/render_video.py) and its optional local voices. Compiled to
+# render.lock with hashes for CPython 3.11 on x86-64 Linux (GitHub runners):
+#   uv pip compile requirements/render.in --python-version 3.11 \
+#     --python-platform x86_64-manylinux_2_28 --generate-hashes -o requirements/render.lock
+requests>=2.31
+Pillow>=10.0
+skia-python>=87.5
+numpy>=1.26
+jsonschema>=4.0
+# local TTS voices (--voices)
+kokoro-onnx>=0.4.9
+soundfile>=0.12
+onnxruntime>=1.16
+# CI checks in the workflow
+pytest>=8.0

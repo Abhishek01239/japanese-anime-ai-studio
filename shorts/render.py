@@ -43,6 +43,7 @@ X264 = ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv42
 MODES = {"preview": {"width": 540, "height": 960, "fps": 15, "preset": "veryfast", "crf": 23},
          "production": {"width": 1080, "height": 1920, "fps": 30, "preset": "medium", "crf": 20}}
 BACKENDS = ("segments", "frames")
+MIN_TAIL = 8           # frames: a shorter last batch is merged into the one before it
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
 
 _SHORT = None          # set in the parent before forking; workers read it
@@ -129,7 +130,13 @@ def _batches(n_frames: int, workers: int, per_batch: int | None, start: int = 0)
     """Contiguous [a, b) frame ranges covering start .. start + n_frames exactly once."""
     size = per_batch or max(10, -(-n_frames // (workers * 3)))   # ~3 batches per worker
     end = start + n_frames
-    return [(a, min(end, a + size)) for a in range(start, end, size)]
+    out = [(a, min(end, a + size)) for a in range(start, end, size)]
+    # a tail of a few frames is encoded without B-frames, so its decode timestamps lack
+    # the delay of the other segments; joined, that leaves a DTS jump and ffprobe
+    # reports a wrong average frame rate. Fold such a tail into the batch before it.
+    if len(out) > 1 and out[-1][1] - out[-1][0] < MIN_TAIL:
+        out[-2:] = [(out[-2][0], end)]
+    return out
 
 
 def check_plan(batches: list[tuple[int, int]], first: int, last: int) -> None:

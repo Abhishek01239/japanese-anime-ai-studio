@@ -1,22 +1,44 @@
 name: Generate YouTube Short
 
+# preview    = 540x960 @ 15 fps, fast encode; optionally only the first N seconds
+# production = 1080x1920 @ 30 fps, the whole 55-60 s story (60 s = 1,800 frames)
+#
+# Jobs: plan (write/freeze the story, split frames into shards)
+#   -> render (one runner, the agent team, 4 parallel render processes)   if shards = 1
+#   -> shard (matrix, one frame range per runner) -> join                 if shards > 1
+# Every path ends with the same validated artifact: youtube-shorts-video.
+# See docs/DEVOPS.md.
+
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "preview = 540x960 15 fps (fast check), production = 1080x1920 30 fps 55-60 s"
+        description: "preview = 540x960 15 fps (fast check); production = 1080x1920 30 fps, 55-60 s"
         type: choice
         options: [production, preview]
         default: production
       template:
-        description: "Story: a built-in 60 s template, or groq = free Groq writer + critic agents (GROQ_API_KEY secret)"
+        description: "Story: a built-in 60 s template, or groq = free Groq writer + critic (GROQ_API_KEY secret)"
         type: choice
-        options: [last_slice, gift_swap, groq]
+        options: [last_slice, gift_swap, pizza_heist, groq]
         default: last_slice
       idea:
         description: "Only with template=groq: what the story is about (blank = Groq picks)"
         required: false
         default: ""
+      preview_seconds:
+        description: "Only with mode=preview: render just the first N seconds (blank = the whole story)"
+        required: false
+        default: ""
+      shards:
+        description: "Runners to split the frames over (1 = one runner with 4 render processes, usually fastest)"
+        type: choice
+        options: ["1", "2", "3", "4"]
+        default: "1"
+      voices:
+        description: "Speak the lines with the local TTS (shards = 1 only)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,79 +47,119 @@ concurrency:
   group: generate-video-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  PYTHONUNBUFFERED: "1"
+  # untrusted text reaches scripts only through these variables, never pasted into a script
+  MODE: ${{ inputs.mode }}
+  TEMPLATE: ${{ inputs.template }}
+  IDEA: ${{ inputs.idea }}
+  PREVIEW_SECONDS: ${{ inputs.preview_seconds }}
+  SHARDS: ${{ inputs.shards }}
+  VOICES: ${{ inputs.voices }}
+
 jobs:
-  render:
+  plan:
+    name: Plan (story + frame ranges)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    env:
-      MODE: ${{ inputs.mode }}
-      TEMPLATE: ${{ inputs.template }}
-      # passed through env, never pasted into the script: idea text is untrusted input
-      IDEA: ${{ inputs.idea }}
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      frames: ${{ steps.plan.outputs.frames }}
     steps:
-      - uses: actions/checkout@v4.2.2
-
-      - uses: actions/setup-python@v5.3.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: requirements.txt
+          persist-credentials: false
 
-      - name: Install system tools
+      - uses: ./.github/actions/setup-render
+
+      - name: Write and check the story, plan the frames
+        id: plan
         timeout-minutes: 10
+        env:
+          # the secret is only handed to this step, and only when Groq is asked for
+          GROQ_API_KEY: ${{ inputs.template == 'groq' && secrets.GROQ_API_KEY || '' }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg libegl1 fonts-inter fonts-dejavu-core
+          python scripts/ci/plan_render.py --mode "$MODE" --template "$TEMPLATE" --idea "$IDEA" \
+            --shards "$SHARDS" --preview-seconds "$PREVIEW_SECONDS" --voices "$VOICES" --out plan
+          python scripts/validate_short_story.py plan/story.json --mode "$MODE"
 
-      - name: Check ffmpeg
-        run: |
-          ffmpeg -version | head -n 1
-          for f in loudnorm sidechaincompress alimiter amix adelay aloop ebur128; do
-            if ! ffmpeg -hide_banner -filters 2>/dev/null | grep -qw "$f"; then
-              echo "::error::ffmpeg is missing the $f filter"; exit 1
-            fi
-          done
-          ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx264 || { echo "::error::no libx264"; exit 1; }
+      - name: Upload the plan
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: render-plan
+          path: |
+            plan/story.json
+            plan/plan.json
+            plan/agent_board.md
+            plan/agent_board.json
+          retention-days: 3
+          if-no-files-found: error
 
-      - name: Check disk space
-        run: |
-          df -h .
-          free_kb=$(df --output=avail -k . | tail -n 1)
-          if [ "$free_kb" -lt $((5 * 1024 * 1024)) ]; then
-            echo "::error::less than 5 GB free disk space"; exit 1
-          fi
+  render:
+    name: Render (one runner)
+    needs: plan
+    if: inputs.shards == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
-      - name: Install Python dependencies
-        timeout-minutes: 10
-        run: pip install -r requirements.txt pytest
+      - uses: ./.github/actions/setup-render
 
       - name: Cache generated sound effects
-        uses: actions/cache@v4.2.0
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: data/sfx_cache
           key: sfx-cache-${{ hashFiles('assets/sfx/manifest.json', 'audio/sfx_synth.py') }}
 
+      - name: Cache voice model files
+        if: inputs.voices
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: models/kokoro
+          key: kokoro-model-files-v1.1
+
       - name: Quick engine tests
         timeout-minutes: 10
-        run: python -m pytest -q tests/test_engine_animation.py tests/test_engine_scene.py
+        run: python -m pytest -q -p no:cacheprovider tests/test_engine_animation.py tests/test_engine_scene.py tests/test_engine_render.py
 
-      - name: Run the agent team (write, review, check, render, QA)
-        timeout-minutes: 60
-        env:
-          GROQ_API_KEY: ${{ inputs.template == 'groq' && secrets.GROQ_API_KEY || '' }}
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: render-plan
+          path: plan
+
+      - name: Render (agent team checks, parallel render, QA)
+        timeout-minutes: 50
         run: |
           mkdir -p output
-          if [ "$TEMPLATE" = "groq" ]; then
-            python scripts/run_agents.py --mode "$MODE" --idea "$IDEA" --out output
+          voice_flag=""
+          if [ "$VOICES" = "true" ]; then voice_flag="--voices"; fi
+          if [ -n "$PREVIEW_SECONDS" ]; then
+            # partial preview: the renderer validates exactly the frames it rendered
+            python scripts/render_video.py --mode "$MODE" --story plan/story.json \
+              --seconds "$PREVIEW_SECONDS" --out output $voice_flag
           else
-            python scripts/run_agents.py --mode "$MODE" --template "$TEMPLATE" --out output
+            python scripts/run_agents.py --mode "$MODE" --story plan/story.json --out output $voice_flag
           fi
 
-      - name: Validate video
-        run: python scripts/validate_video.py output/youtube_short.mp4 --mode "$MODE" --loudness
+      - name: Validate the MP4
+        timeout-minutes: 5
+        run: |
+          frames=$(python -c "import json; print(json.load(open('output/youtube_short.json'))['render']['frames'])")
+          if [ -n "$PREVIEW_SECONDS" ]; then
+            python scripts/validate_video.py output/youtube_short.mp4 --mode "$MODE" --frames "$frames"
+          else
+            python scripts/validate_video.py output/youtube_short.mp4 --mode "$MODE" --frames "$frames" --loudness
+          fi
+
+      - name: Job summary
+        if: always()
+        run: python scripts/ci/summary.py --out output
 
       - name: Upload video
-        uses: actions/upload-artifact@v4.4.3
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: youtube-shorts-video
           path: |
@@ -112,16 +174,146 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-      - name: Upload logs (on failure)
+      - name: Upload debug logs (on failure)
         if: failure()
-        uses: actions/upload-artifact@v4.4.3
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
-          name: youtube-shorts-logs
+          name: youtube-shorts-debug
           path: |
             output/render.log
             output/validation.json
+            output/youtube_short.json
             output/story.json
             output/agent_board.md
             output/agent_board.json
+            plan/
+          retention-days: 5
+          if-no-files-found: ignore
+
+  shard:
+    name: Render shard ${{ matrix.index }} (frames ${{ matrix.start_frame }}-${{ matrix.end_frame }})
+    needs: plan
+    if: inputs.shards != '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      SHARD_NAME: ${{ matrix.name }}
+      SHARD_START: ${{ matrix.start }}
+      SHARD_SECONDS: ${{ matrix.seconds }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-render
+
+      - name: Cache generated sound effects
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: data/sfx_cache
+          key: sfx-cache-${{ hashFiles('assets/sfx/manifest.json', 'audio/sfx_synth.py') }}
+
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: render-plan
+          path: plan
+
+      - name: Render this frame range
+        timeout-minutes: 35
+        run: |
+          python scripts/render_video.py --mode "$MODE" --story plan/story.json \
+            --start "$SHARD_START" --seconds "$SHARD_SECONDS" --name "$SHARD_NAME" --out shards
+
+      # only the finished, validated shard travels to the join job (a few MB);
+      # frames and temporary segments never leave the runner
+      - name: Upload shard
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: shard-${{ matrix.index }}
+          path: |
+            shards/${{ matrix.name }}.mp4
+            shards/${{ matrix.name }}.json
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload debug logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: shard-${{ matrix.index }}-debug
+          path: |
+            shards/render.log
+            shards/validation.json
+          retention-days: 5
+          if-no-files-found: ignore
+
+  join:
+    name: Join shards and validate
+    needs: [plan, shard]
+    if: inputs.shards != '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-render
+
+      - name: Cache generated sound effects
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: data/sfx_cache
+          key: sfx-cache-${{ hashFiles('assets/sfx/manifest.json', 'audio/sfx_synth.py') }}
+
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: render-plan
+          path: plan
+
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          pattern: shard-*
+          path: shards
+          merge-multiple: true
+
+      - name: Join and validate
+        timeout-minutes: 10
+        run: |
+          mkdir -p output
+          python scripts/ci/join_shards.py --plan plan --shards shards --out output 2>&1 | tee output/render.log
+          test "${PIPESTATUS[0]}" -eq 0
+          cp plan/story.json output/story.json
+
+      - name: Job summary
+        if: always()
+        run: python scripts/ci/summary.py --out output
+
+      - name: Upload video
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: youtube-shorts-video
+          path: |
+            output/youtube_short.mp4
+            output/youtube_short.json
+            output/story.json
+            output/validation.json
+            output/render.log
+            plan/agent_board.md
           retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload debug logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: youtube-shorts-debug
+          path: |
+            output/render.log
+            output/validation.json
+            plan/
+          retention-days: 5
           if-no-files-found: ignore

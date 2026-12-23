@@ -336,11 +336,17 @@ Interactions are physical, in `shorts/choreo.py`:
 ### GitHub Actions
 
 `.github/workflows/generate-video.yml` is run manually (workflow_dispatch)
-with `mode: preview|production` and `template: last_slice|gift_swap|groq`.
-It runs the agent team below, validates with ffprobe and uploads the MP4,
-story, validation report, agent board and contact sheet as the artifact
-**`youtube-shorts-video`**. `shorts.yml` runs the same team every day
-(with voices). MP4s are never committed.
+with `mode: preview|production`, `template: last_slice|gift_swap|pizza_heist|groq`,
+optional `preview_seconds` (render only the first N seconds of a preview),
+`shards` (1–4 runners; 1 is usually fastest) and `voices`. A plan job freezes
+the story; then one runner runs the agent team below (or N matrix runners
+each render a frame range, and a join job puts them together). Every path
+validates with ffprobe and uploads the MP4, render metadata, story,
+validation report, log, agent board and contact sheet as the artifact
+**`youtube-shorts-video`** (kept 14 days). `shorts.yml` runs the same team
+every day (with voices). Actions are pinned to commit SHAs and the Shorts
+workflows install the hash-locked `requirements/render.lock`. MP4s are never
+committed. See `docs/DEVOPS.md`.
 
 ### The agent team (free, inside the workflow)
 
@@ -368,7 +374,7 @@ always fails the run.
 someone works on this repo: `master-orchestrator` (Agent 0),
 `animation-engineer` (Agent 1), `story-timeline-engineer` (Agent 2) and
 `scene-camera-engineer` (Agent 3), `audio-engineer` (Agent 4) and
-`rendering-engineer` (Agent 5) so far; agents 6–8 are added as their briefs
-are written. The workflow agents load these briefs as their LLM system
+`rendering-engineer` (Agent 5) and `devops-engineer` (Agent 6) so far;
+agents 7–8 are added as their briefs are written. The workflow agents load these briefs as their LLM system
 prompts, so both teams follow the same rules. Ownership and contracts:
 `docs/AGENT_ARCHITECTURE.md`, `docs/SHARED_INTERFACES.md`.

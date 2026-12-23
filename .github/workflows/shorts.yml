@@ -25,24 +25,20 @@ jobs:
   shorts:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: actions/setup-python@v5.3.0
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          python-version: "3.11"
-          cache: pip
-          cache-dependency-path: requirements.txt
-      - name: Install system tools
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng libegl1 fonts-inter fonts-dejavu-core
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
+          persist-credentials: false
+      - uses: ./.github/actions/setup-render
       - name: Cache voice models
-        uses: actions/cache@v4.2.0
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: models/kokoro
-          key: kokoro-models-v1
+          key: kokoro-model-files-v1.1
       - name: Cache generated sound effects
-        uses: actions/cache@v4.2.0
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: data/sfx_cache
           key: sfx-cache-${{ hashFiles('assets/sfx/manifest.json', 'audio/sfx_synth.py') }}
@@ -63,7 +59,7 @@ jobs:
           exit $fail
       - name: Upload Shorts
         if: always()
-        uses: actions/upload-artifact@v4.4.3
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: stickman-shorts
           path: |

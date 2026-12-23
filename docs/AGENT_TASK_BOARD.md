@@ -8,7 +8,7 @@ The status column records reality only:
 - `COMPLETED` needs passing tests or a validated render on a recorded commit.
 - Commit is `—` until the work is committed.
 
-Contract version: SHARED_INTERFACES 1.5. Development branch: `claude/optimistic-allen-b2d5fc`.
+Contract version: SHARED_INTERFACES 1.6. Development branch: `claude/optimistic-allen-b2d5fc`.
 
 ## Agents
 
@@ -20,7 +20,7 @@ Contract version: SHARED_INTERFACES 1.5. Development branch: `claude/optimistic-
 | 3 | Scene and Camera Engineer | `.claude/agents/scene-camera-engineer.md` | written |
 | 4 | Audio Engineer | `.claude/agents/audio-engineer.md` | written |
 | 5 | Rendering Engineer | `.claude/agents/rendering-engineer.md` | written |
-| 6 | DevOps Engineer | `.claude/agents/devops-engineer.md` | waiting for the user's prompt |
+| 6 | DevOps Engineer | `.claude/agents/devops-engineer.md` | written |
 | 7 | QA Engineer | `.claude/agents/qa-engineer.md` | waiting for the user's prompt |
 | 8 | Integration Engineer | `.claude/agents/integration-engineer.md` | waiting for the user's prompt |
 
@@ -88,6 +88,12 @@ Contract version: SHARED_INTERFACES 1.5. Development branch: `claude/optimistic-
 | X06 | **Cross-owner edit (by Agent 4, in Agent 3/8's file):** `Short(auto_cues=True)` appends audio cues and their camera shakes; `soundtrack()` uses the manifest mix block and can write stems | 3 | U08 | REVIEW_REQUIRED | `shorts/director.py` | 5269ccf |
 | X07 | **Cross-owner edit (by Agent 4, in the orchestrator's file):** the workflow audio check runs `SfxLibrary.validate()` and reports automatic cues | 0 | U05 | REVIEW_REQUIRED | `agents/team.py` | 5269ccf |
 | A11 | Sit pose (characters at a table stand today) | 1 | — | NOT_STARTED | requested by Agent 2 for table scenes | — |
+| D03 | `generate-video.yml` v2: plan job (frozen story), single-runner render or shards matrix + join, preview_seconds, voices, summaries, debug artifacts, timeouts on every job | 6 | R03–R07 | TESTING | actionlint + shellcheck clean; sharded path simulated with the same commands (896 frames, −14.1 LUFS); **not yet run on GitHub** (file not on main, so it cannot be dispatched) | — |
+| D04 | Shared setup action: hash-locked `requirements/render.lock` (CPython 3.11), FFmpeg version/encoder/filter checks, import check, disk check; pip cache keyed on the lock | 6 | — | TESTING | lock installs with `--require-hashes` in a fresh 3.11 venv; 52 tests pass there | — |
+| D05 | Security: every action pinned to a commit SHA, `persist-credentials: false`, inputs via env only (fixed injection in `anime.yml` and `resume.yml`), Groq key scoped to one step | 6 | — | TESTING | `tests/test_workflows.py` enforces it | — |
+| D06 | CI scripts `scripts/ci/plan_render.py`, `join_shards.py`, `summary.py`; tests; `docs/DEVOPS.md` | 6 | D03 | TESTING | `tests/test_workflows.py` (11 tests, incl. a plan → 2 shards → join round trip) | — |
+| X08 | **Cross-owner edit (by Agent 6, in Agent 5's file):** `_batches` folds a final batch shorter than `MIN_TAIL` frames into the previous one (a 1–7 frame segment has no B-frame delay; joined, ffprobe reported 13.75 fps instead of 15) | 5 | R03 | REVIEW_REQUIRED | `shorts/render.py`, test in `tests/test_renderer.py` | — |
+| X09 | **For Agent 2/8:** the compiled `story.json` (`short.skit`) written by `run_agents.py` / `render_video.py` does not always validate when loaded again (a sound moved onto a delayed punchline can land past its beat's end); the CI plan works around it by freezing the critic's story | 2 | — | TODO | found while testing the plan job | — |
 | I01 | Director rewrite composing all modules | 8 | A*, S*, C*, U*, R01 | REVIEW_REQUIRED | `shorts/director.py`; `make_short.py --mode` | df1759e |
 | I02 | AGENTS.md / README.md / plan status | 8 | I01 | REVIEW_REQUIRED | written by the docs helper; mentions agent files not written yet | df1759e |
 | W01 | Free workflow agent team: Groq writer + critic loop, parallel motion/scene/audio checks, render, QA, board on the job summary; wired into `generate-video.yml` and `shorts.yml` | 0 | all | TESTING | `agents/`, `scripts/run_agents.py`, `tests/test_workflow_agents.py` (7 pass, Groq stubbed); local preview runs OK (last_slice 900 frames −13.9 LUFS; fallback gift_swap 885 frames −14.0 LUFS). **Real Groq calls and the GitHub run not yet tried** | — |
@@ -136,3 +142,11 @@ Contract version: SHARED_INTERFACES 1.5. Development branch: `claude/optimistic-
 - **Evidence:** `tests/test_renderer.py` 12 pass and `tests/test_engine_render.py` 3 pass; full suite passes; benchmark (4 CPUs, 1080×1920): draw 80 ms/frame, sequential 8.4 frames/s, 4 workers 23.5 frames/s, mux 0.26 s per 4 s, encoder 140 MB per 1-thread process.
 - **Outside my files:** none.
 - **Not done:** no complete 1,800-frame production render (waits for integration approval, as the brief asks); memory estimate calibrated on one story.
+
+### Agent 6: GitHub Actions and DevOps Engineer
+
+- **Built:** `generate-video.yml` v2 with a plan job, a single-runner path and a shards matrix + join path (D03); shared setup action with hash-locked dependencies and FFmpeg/import/disk checks (D04); SHA pins, least privilege, env-only inputs (D05); CI scripts, tests and docs (D06); brief `.claude/agents/devops-engineer.md`.
+- **Contract:** SHARED_INTERFACES 1.5 → 1.6 (§13 CI interface).
+- **Evidence:** actionlint 1.7.12 + shellcheck: no findings on all 6 workflows; `tests/test_workflows.py` 11 pass; full suite passes; lock verified on CPython 3.11; sharded preview simulated end to end.
+- **Outside my files:** X08 (renderer tail batch fix); X09 reported to Agent 2.
+- **Not done:** no GitHub-hosted run of `generate-video.yml` or `shorts.yml` (they are not on main, so GitHub cannot dispatch them yet); `test.yml` runs on this branch's pushes.

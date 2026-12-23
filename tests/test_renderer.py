@@ -52,13 +52,17 @@ class PlanTest(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_batches_cover_every_frame_once(self):
-        from shorts.render import RenderError, _batches, check_plan
+        from shorts.render import MIN_TAIL, RenderError, _batches, check_plan
         for n, w, per, start in ((1800, 4, None, 0), (1800, 3, 37, 0), (7, 8, None, 0),
                                  (899, 4, None, 300), (1, 1, None, 5)):
             b = _batches(n, w, per, start)
             check_plan(b, start, start + n)
             frames = [i for a, c in b for i in range(a, c)]
             self.assertEqual(frames, list(range(start, start + n)))
+        for n, per in ((301, 100), (22, 10), (1793, 150)):   # no tail shorter than MIN_TAIL
+            b = _batches(n, 4, per)
+            check_plan(b, 0, n)
+            self.assertGreaterEqual(b[-1][1] - b[-1][0], MIN_TAIL, (n, per, b))
         with self.assertRaises(RenderError):
             check_plan([(0, 10), (12, 20)], 0, 20)          # gap
         with self.assertRaises(RenderError):
