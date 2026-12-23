@@ -142,6 +142,8 @@ class Pose:
     l_foot: tuple | None = None
     r_foot: tuple | None = None
     hip_drop: float = 0.0    # hips lowered from a straight standing leg
+    feet_w: float = 1.0      # how strongly planted feet drive the legs (1 = IK, 0 = FK angles);
+                             # blends into and out of walks fade it so the legs never snap
     # arm IK: hand target (x, y) in the character's own units (same space as
     # `Character.solve`: origin between the hips at standing height, y down)
     # and how strongly the arm follows it (0 = pure FK angles, 1 = on target)
@@ -166,8 +168,13 @@ def lerp_pose(a: Pose, b: Pose, t: float) -> Pose:
             out[k] = tuple(x + (y - x) * t for x, y in zip(va, vb))
         elif k.endswith("_reach") and (va is None) != (vb is None):
             out[k] = va if vb is None else vb       # the weight fades it in or out
+        elif k.endswith("_foot") and (va is None) != (vb is None):
+            out[k] = va if vb is None else vb       # feet_w fades planted feet in or out
         else:
             out[k] = vb if t >= 0.5 else va
+    fa = a.feet_w if a.l_foot is not None and a.r_foot is not None else 0.0
+    fb = b.feet_w if b.l_foot is not None and b.r_foot is not None else 0.0
+    out["feet_w"] = fa + (fb - fa) * t
     return Pose(**out)
 
 
@@ -226,7 +233,32 @@ class Character:
         drop = (self.thigh + self.shin) - lowest
         pelvis = (0.0, drop - p.lift)
         if p.l_foot is not None and p.r_foot is not None:
-            legs, pelvis = self._ik_legs(p, hip_w, shift)
+            w = max(0.0, min(1.0, p.feet_w))
+            ik, ik_pelvis = self._ik_legs(p, hip_w, shift)
+            if w >= 1.0:
+                legs, pelvis = ik, ik_pelvis
+            elif w > 0.0:            # part way between posed legs and planted feet
+                mixed = {}
+                for side in ("l", "r"):
+                    hip = legs[side][0]
+                    ang = []
+                    for leg in (legs[side], ik[side]):
+                        kx, ky = leg[1][0] - hip[0], leg[1][1] - hip[1]
+                        ang.append(math.degrees(math.atan2(kx, ky)))
+                    thigh_a = blend_angle(ang[0], ang[1], w)
+                    shin_a = blend_angle(legs[side][3], ik[side][3], w)
+                    # a foot that travels steps: bend the knee on the way (lifting the foot)
+                    # instead of sliding it along the floor; zero at both ends of the blend
+                    travel = math.dist(add(legs[side][2], pelvis), add(ik[side][2], ik_pelvis))
+                    bend = min(28.0, 0.2 * travel) * math.sin(math.pi * w)
+                    fwd = max(-1.0, min(1.0, p.turn / 0.3))   # soft: no flip as the body turns
+                    thigh_a += fwd * bend
+                    shin_a -= fwd * bend
+                    knee = add(hip, vec(thigh_a, self.thigh))
+                    ankle = add(knee, vec(shin_a, self.shin))
+                    mixed[side] = (hip, knee, ankle, shin_a)
+                legs = mixed
+                pelvis = (0.0, pelvis[1] + (ik_pelvis[1] - pelvis[1]) * w)
         for side in ("l", "r"):
             hip, knee, ankle, shin_a = legs[side]
             j[f"{side}_hip"] = add(hip, pelvis)
@@ -244,7 +276,7 @@ class Character:
             fore_a = arm_a - s * getattr(p, f"{side}_fore")
             target, w = getattr(p, f"{side}_reach"), getattr(p, f"{side}_reach_w")
             if target is not None and w > 0:
-                ia, ifore, _, _ = two_bone(sh, target, self.upper_arm, self.forearm, "down")
+                ia, ifore = self._arm_ik(sh, target)
                 arm_a = blend_angle(arm_a, ia, min(1.0, w))
                 fore_a = blend_angle(fore_a, ifore, min(1.0, w))
             elbow = add(sh, vec(arm_a, self.upper_arm))
@@ -258,6 +290,24 @@ class Character:
         j["far"] = far if tz > 0.15 else 0
         self.joints = j
         return j
+
+    ELBOW_SWAP = 60.0        # units: elbow heights closer than this blend the two IK answers
+
+    def _arm_ik(self, sh, target):
+        """Arm IK with the elbow on the lower side, like two_bone(..., "down"), but when both
+        answers sit at about the same height (a carried hand crossing in front of the body
+        as the character turns) the elbow swings between them instead of flipping sides."""
+        a = two_bone(sh, target, self.upper_arm, self.forearm, 1)
+        b = two_bone(sh, target, self.upper_arm, self.forearm, -1)
+        x = 0.5 + (b[2][1] - a[2][1]) / (2 * self.ELBOW_SWAP)
+        if x >= 1.0:
+            return b[0], b[1]
+        if x <= 0.0:
+            return a[0], a[1]
+        wb = x * x * (3 - 2 * x)
+        ia = blend_angle(a[0], b[0], wb)
+        elbow = add(sh, vec(ia, self.upper_arm))
+        return ia, math.degrees(math.atan2(target[0] - elbow[0], target[1] - elbow[1]))
 
     def _ik_legs(self, p: Pose, hip_w: float, shift: float):
         """Legs reaching planted ankle targets; knees bend toward the facing side."""

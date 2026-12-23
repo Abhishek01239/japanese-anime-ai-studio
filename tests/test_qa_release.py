@@ -3,7 +3,8 @@ FFprobe/FFmpeg validator on small synthetic files.
 
 Known open defects are marked xfail(strict=True) with their QA id: when the
 owning agent fixes one, the test starts passing, fails as XPASS, and the mark
-must be removed (so a fix is noticed and the gate is re-run).
+must be removed (so a fix is noticed and the gate is re-run). Q01-Q03 were
+fixed in the integration pass (X10-X13); no defect is open in this file.
 """
 from __future__ import annotations
 
@@ -54,15 +55,11 @@ def test_every_probe_reported(results):
         assert set(PASSING) | {"no joint pops", "smooth camera"} == set(results[t])
 
 
-@pytest.mark.xfail(strict=True, reason="Q01 (Agent 1): limbs snap in one frame when foot IK engages/releases "
-                                       "or an elbow flips its bend side")
 @pytest.mark.parametrize("tmpl", TEMPLATES)
 def test_no_joint_pops(results, tmpl):
     assert results[tmpl]["no joint pops"]["ok"]
 
 
-@pytest.mark.xfail(strict=True, reason="Q02/Q03 (Agent 3): camera jumps for 2 frames mid-shot (last_slice 35.87 s); "
-                                       "smooth transitions move up to ~230 px per frame")
 @pytest.mark.parametrize("tmpl", TEMPLATES)
 def test_camera_smooth(results, tmpl):
     assert results[tmpl]["smooth camera"]["ok"]

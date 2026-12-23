@@ -135,11 +135,16 @@ def _shock(p, u, dur, fd, side, other):
 def _talk(p, u, dur, fd, side, other):
     k = int(u / 1.2) % 3
     w = ease((u % 1.2) / 0.3) * (1 - ease(((u % 1.2) - 0.9) / 0.3))
+    def gesture(sd, a, b):      # from the resting arm (w = 0 at both ends) so gestures never jump
+        rest = getattr(p, f"{sd}_arm"), getattr(p, f"{sd}_fore")
+        set_arm(p, sd, a, b, fd)
+        setattr(p, f"{sd}_arm", rest[0] + (getattr(p, f"{sd}_arm") - rest[0]) * w)
+        setattr(p, f"{sd}_fore", rest[1] + (getattr(p, f"{sd}_fore") - rest[1]) * w)
     if k == 0:
-        set_arm(p, side, 20 + 25 * w, 30 + 50 * w, fd)
+        gesture(side, 45, 80)
     elif k == 1:
-        set_arm(p, side, 15 + 20 * w, 40 * w, fd)
-        set_arm(p, other, 15 + 20 * w, 40 * w, fd)
+        gesture(side, 35, 40)
+        gesture(other, 35, 40)
     p.head = 4 * math.sin(u * 5)
 
 
@@ -709,9 +714,13 @@ class Performer:
             _align_fk(z)
             moved = max(abs(getattr(a, k) - getattr(z, k)) for k in
                         ("l_arm", "r_arm", "l_fore", "r_fore", "l_leg", "r_leg", "lean", "head"))
-            cache[key] = min(self.MAX_BLEND, moved * _peak_slope(b.ease or resolve_state(b.action).ease)
-                             / self.LIMB_SPEED)
+            dur = moved * _peak_slope(b.ease or resolve_state(b.action).ease) / self.LIMB_SPEED
+            if (a.l_foot is None) != (z.l_foot is None):
+                dur = max(dur, self.FEET_BLEND)   # planted feet fade in/out (Pose.feet_w), never snap
+            cache[key] = min(self.MAX_BLEND, dur)
         return cache[key]
+
+    FEET_BLEND = 0.3          # seconds to hand the legs between planted feet and posed angles
 
     HOLD_BLEND = 0.3          # seconds for a carrying hand to settle into a new pose
     HOLD_FADE = 0.55          # seconds for a free arm to swing onto a new hold point
@@ -823,6 +832,9 @@ class Performer:
             p.lift = max(0.0, p.lift)
             p.blink = min(1.0, max(0.0, p.blink))
             p.mouth = min(1.0, max(0.0, p.mouth))
+        else:
+            _align_fk(p)             # as inside the blend above: aligned FK on both sides of
+                                     # the blend's end, or the arm jumps the frame it ends
         p.l_reach_w = min(1.0, max(0.0, p.l_reach_w))      # overshooting blends must not
         p.r_reach_w = min(1.0, max(0.0, p.r_reach_w))      # push the arm past its target
         self._keep_hold(p, t, i, b)

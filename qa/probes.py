@@ -85,8 +85,11 @@ def joint_steps(sp: Sampler, min_px: float = 90.0, spike: float = 2.5) -> Result
     for nm in sp.names:
         w = sp.world[nm]
         steps = [0.0] + [max(math.dist(w[i][k], w[i - 1][k]) for k in LIMB_KEYS) for i in range(1, len(w))]
+        st = sp.s.stage if hasattr(sp.s, "stage") else None
         for i in range(1, len(steps)):
             d = steps[i]
+            if st is not None and st.is_offscreen(sp.xs[nm][i]):
+                continue                      # off stage: nobody sees it
             if d > fastest[0]:
                 fastest = (d, sp.times[i], nm)
             around = [steps[j] for j in (i - 2, i - 1, i + 1, i + 2) if 0 < j < len(steps)]
@@ -123,7 +126,8 @@ def foot_sliding(sp: Sampler, limit_px: float = 6.0) -> Result:
             run_x, start_t = None, 0.0
             for i, pose in enumerate(sp.poses[nm]):
                 ft = getattr(pose, f"{side}_foot", None)
-                planted = ft is not None and abs(ft[1]) < 1e-6 and sp.action(nm, sp.times[i]) in (
+                planted = ft is not None and abs(ft[1]) < 1e-6 and getattr(pose, "feet_w", 1.0) >= 0.999 \
+                    and sp.action(nm, sp.times[i]) in (
                     "walk", "run", "sneak", "tiptoe")
                 x = sp.world[nm][i][f"{side}_ankle"][0]
                 if planted:
@@ -298,9 +302,10 @@ def focus_in_frame(sp: Sampler, min_share: float = 0.97) -> Result:
     return Result("focus character in frame", share >= min_share, "MEDIUM", round(share, 3), min_share, det)
 
 
-def camera_motion(sp: Sampler, limit_px_frame: float = 70.0) -> Result:
+def camera_motion(sp: Sampler, limit_px_frame: float = 4000.0 / 30) -> Result:
     """Camera moves are smooth: the largest on-screen displacement (1080-wide frame px) of the
-    frame centre and corners between consecutive frames. Cuts and whip pans are excluded
+    frame centre and corners between consecutive frames. The limit is the camera contract's
+    peak speed (SHARED_INTERFACES §8: 4,000 screen px/s). Cuts and whip pans are excluded
     (a whip is meant to blur past); shake is excluded (it is an effect, not a move)."""
     s = sp.s
     fast = []

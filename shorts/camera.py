@@ -150,7 +150,8 @@ class CameraPath:
             f = self._on(shot.focus, xs, 1.15 + 1.05 * k, 0.42 - 0.24 * k)
         return f
 
-    SMOOTH_MIN, SMOOTH_MAX, SMOOTH_SPEED = 0.42, 1.0, 4000.0   # s, s, peak screen px / s
+    SMOOTH_MIN, SMOOTH_MAX, SMOOTH_SPEED = 0.42, 1.3, 4000.0   # s, s, peak screen px / s
+    REFRAME = 0.8              # s to glide when the cast of a wide shot changes
 
     def transition_dur(self, si: int, xs: dict | None = None) -> float:
         """Seconds the camera takes to move into shot `si` (0 for a cut)."""
@@ -170,7 +171,10 @@ class CameraPath:
             a, b = self.target(shots[si - 1], t, xs), self.target(shots[si], t, xs)
             zoom = max(a.zoom, b.zoom)          # the pan is seen at the closer zoom
             dist = math.hypot(b.cx - a.cx, b.cy - a.cy) * zoom
-            cache[si] = max(self.SMOOTH_MIN, min(self.SMOOTH_MAX, 3.0 * dist / self.SMOOTH_SPEED))  # cubic in-out peaks at 3x mean
+            # a zoom moves the frame corners too: count it (half diagonal x log zoom ratio)
+            dist += math.hypot(self.stage.frame_w, self.stage.frame_h) / 2 * abs(math.log(b.zoom / a.zoom))
+            longest = min(self.SMOOTH_MAX, max(self.SMOOTH_MIN, 0.7 * (shots[si].end - shots[si].start)))
+            cache[si] = max(self.SMOOTH_MIN, min(longest, 3.2 * dist / self.SMOOTH_SPEED))  # cubic in-out peaks at 3x mean (+7 % margin)
         return cache[si]
 
     def _clamp(self, f: Framing) -> Framing:
@@ -187,6 +191,7 @@ class CameraPath:
         follow_x, follow_v = None, 0.0
         dt = 1.0 / self.fps
         out = []
+        cast, cast_shot, reframe, last = None, None, None, None   # who a wide shot frames
         for i in range(self.n):
             t = min(i / self.fps, self.tl.duration)
             si = max(0, max((k for k, s in enumerate(shots) if s.start <= t + 1e-9), default=0))
@@ -209,6 +214,24 @@ class CameraPath:
                     w = curve(u / dur)
                     f = Framing(prev.cx + (f.cx - prev.cx) * w, prev.cy + (f.cy - prev.cy) * w,
                                 prev.zoom * (f.zoom / prev.zoom) ** min(1.2, max(-0.2, w)))
+            # A wide shot frames whoever is on stage; when someone walks off (or on) the
+            # target jumps, so glide to the new framing instead of cutting to it.
+            on = tuple(sorted(n for n, x in xs.items() if not self.stage.is_offscreen(x)))
+            if cast_shot == si and on != cast and last is not None and \
+                    (shot.kind in ("wide", "establish", "pan") or shot.focus not in xs):
+                reframe = (t, last)
+            if cast_shot != si:
+                reframe = None
+            cast, cast_shot = on, si
+            if reframe is not None:
+                u = (t - reframe[0]) / self.REFRAME
+                if u < 1.0:
+                    a, w = reframe[1], E.ease_in_out_cubic(u)
+                    f = Framing(a.cx + (f.cx - a.cx) * w, a.cy + (f.cy - a.cy) * w,
+                                a.zoom * (f.zoom / a.zoom) ** w)
+                else:
+                    reframe = None
+            last = Framing(f.cx, f.cy, f.zoom)
             f = self._apply_keys(f, t, xs)
             f = self._clamp(f)
             sx, sy = self._shake(t, MICRO.get(shot.kind, 0.0))

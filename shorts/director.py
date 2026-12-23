@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import skia
 
+from animation.easing import ease_in_out_cubic
 from animation.rig2d.design import Design
 from animation.rig2d.rig import vec, add
 from animation.rig2d.stage import voice_envelope
@@ -170,10 +171,23 @@ class Short:
         h = self.chars[nm].standing_height * self.scale[nm]
         return x, self.ground - h, h
 
+    EXTENT_BLEND = 0.4         # s: framing widths change smoothly at beat boundaries
+
     def _extent(self, nm: str, t: float) -> tuple[float, float]:
-        """Half-widths (left, right) of a figure for framing: wider when lying or crouching."""
+        """Half-widths (left, right) of a figure for framing: wider when lying or crouching.
+        Eased over EXTENT_BLEND from the previous beat's widths, so a wide shot's zoom never
+        jumps when an action starts (the camera frames from these)."""
         perf = self.performers[nm]
-        b = perf.beats[perf.beat_at(t)]
+        i = perf.beat_at(t)
+        e = self._beat_extent(nm, perf.beats[i], t)
+        u = (t - perf.beats[i].start) / self.EXTENT_BLEND
+        if i > 0 and u < 1.0:
+            p = self._beat_extent(nm, perf.beats[i - 1], t)
+            w = ease_in_out_cubic(max(0.0, u))
+            e = (p[0] + (e[0] - p[0]) * w, p[1] + (e[1] - p[1]) * w)
+        return e
+
+    def _beat_extent(self, nm: str, b, t: float) -> tuple[float, float]:
         half = self.stage.body_w / 2
         if b.action in ("fall", "recover"):
             k = 0.45 if b.action == "fall" else 0.45 * max(0.0, 1 - (t - b.start) / 0.8)
