@@ -249,6 +249,8 @@ python scripts/render_video.py --mode preview --seconds 10         # only the fi
 python scripts/render_video.py --mode production --start 20 --seconds 5   # a full-quality slice
 python scripts/benchmark_render.py                                 # renderer stage timings
 python scripts/validate_video.py output/youtube_short.mp4 --frames 1800 --loudness
+python scripts/qa/validate_render.py output/youtube_short.mp4 --mode production   # QA: decode every frame, R128, sync
+python scripts/qa/run_probes.py                                    # QA: motion/scene/story probes (docs/QA_TEST_PLAN.md)
 python scripts/validate_short_story.py my_story.json               # schema + timeline checks, pacing
 python scripts/validate_short_story.py --template pizza_heist --timeline events.json
 python scripts/scene_example.py --out output/scene_example          # scene/camera example + layout report
@@ -374,7 +376,7 @@ always fails the run.
 someone works on this repo: `master-orchestrator` (Agent 0),
 `animation-engineer` (Agent 1), `story-timeline-engineer` (Agent 2) and
 `scene-camera-engineer` (Agent 3), `audio-engineer` (Agent 4) and
-`rendering-engineer` (Agent 5) and `devops-engineer` (Agent 6) so far;
-agents 7–8 are added as their briefs are written. The workflow agents load these briefs as their LLM system
+`rendering-engineer` (Agent 5), `devops-engineer` (Agent 6) and
+`qa-engineer` (Agent 7) so far; agent 8 is added when its brief is written. The workflow agents load these briefs as their LLM system
 prompts, so both teams follow the same rules. Ownership and contracts:
 `docs/AGENT_ARCHITECTURE.md`, `docs/SHARED_INTERFACES.md`.

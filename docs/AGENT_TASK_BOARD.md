@@ -21,7 +21,7 @@ Contract version: SHARED_INTERFACES 1.6. Development branch: `claude/optimistic-
 | 4 | Audio Engineer | `.claude/agents/audio-engineer.md` | written |
 | 5 | Rendering Engineer | `.claude/agents/rendering-engineer.md` | written |
 | 6 | DevOps Engineer | `.claude/agents/devops-engineer.md` | written |
-| 7 | QA Engineer | `.claude/agents/qa-engineer.md` | waiting for the user's prompt |
+| 7 | QA Engineer | `.claude/agents/qa-engineer.md` | written |
 | 8 | Integration Engineer | `.claude/agents/integration-engineer.md` | waiting for the user's prompt |
 
 ## Tasks
@@ -94,6 +94,12 @@ Contract version: SHARED_INTERFACES 1.6. Development branch: `claude/optimistic-
 | D06 | CI scripts `scripts/ci/plan_render.py`, `join_shards.py`, `summary.py`; tests; `docs/DEVOPS.md` | 6 | D03 | TESTING | `tests/test_workflows.py` (11 tests, incl. a plan → 2 shards → join round trip) | 9861042 |
 | X08 | **Cross-owner edit (by Agent 6, in Agent 5's file):** `_batches` folds a final batch shorter than `MIN_TAIL` frames into the previous one (a 1–7 frame segment has no B-frame delay; joined, ffprobe reported 13.75 fps instead of 15) | 5 | R03 | REVIEW_REQUIRED | `shorts/render.py`, test in `tests/test_renderer.py` | 9861042 |
 | X09 | **For Agent 2/8:** the compiled `story.json` (`short.skit`) written by `run_agents.py` / `render_video.py` does not always validate when loaded again (a sound moved onto a delayed punchline can land past its beat's end); the CI plan works around it by freezing the critic's story | 2 | — | TODO | found while testing the plan job | — |
+| Q01 | **Defect for Agent 1 (MEDIUM):** limbs snap in one frame (9–14 per template), mostly when foot IK engages/releases and when an elbow flips its bend side in a turn; see `docs/QA_REPORT.md` | 1 | — | TODO | `scripts/qa/run_probes.py` "no joint pops"; strict xfail `test_no_joint_pops` | — |
+| Q02 | **Defect for Agent 3 (HIGH, blocks release):** last_slice 35.87–35.90 s the camera jumps 785 px to another framing for 2 frames inside a smooth wide shot (focus walking off stage) | 3 | — | TODO | `camera.at()` frames 1075–1078; seen in the production MP4; strict xfail `test_camera_smooth` | — |
+| Q03 | **Defect for Agent 3 (MEDIUM):** "smooth" transitions move 130–230 px per frame | 3 | — | TODO | probe "smooth camera" | — |
+| Q04 | **Defect for Agent 3 (LOW):** head VFX "!" drawn over the caption (last_slice 4.0 s) | 3 | — | TODO | production frames 119–123 | — |
+| Q05 | **Defect for Agent 3 (LOW):** caption wraps one orphan word (gift_swap opening) | 3 | — | TODO | preview contact sheet | — |
+| Q06 | QA: independent probes `qa/probes.py`, `scripts/qa/run_probes.py`, FFprobe/FFmpeg validator `scripts/qa/validate_render.py`, `tests/test_qa_release.py`, `docs/QA_TEST_PLAN.md`, `docs/QA_REPORT.md` + `docs/qa/` reports, brief | 7 | — | DONE | 59 pass + 6 strict xfails; production render validated (1,800 frames, −14.0 LUFS, −1.7 dBTP, sync ≤17 ms); release **not approved** (Q02) | — |
 | I01 | Director rewrite composing all modules | 8 | A*, S*, C*, U*, R01 | REVIEW_REQUIRED | `shorts/director.py`; `make_short.py --mode` | df1759e |
 | I02 | AGENTS.md / README.md / plan status | 8 | I01 | REVIEW_REQUIRED | written by the docs helper; mentions agent files not written yet | df1759e |
 | W01 | Free workflow agent team: Groq writer + critic loop, parallel motion/scene/audio checks, render, QA, board on the job summary; wired into `generate-video.yml` and `shorts.yml` | 0 | all | TESTING | `agents/`, `scripts/run_agents.py`, `tests/test_workflow_agents.py` (7 pass, Groq stubbed); local preview runs OK (last_slice 900 frames −13.9 LUFS; fallback gift_swap 885 frames −14.0 LUFS). **Real Groq calls and the GitHub run not yet tried** | — |
@@ -142,6 +148,13 @@ Contract version: SHARED_INTERFACES 1.6. Development branch: `claude/optimistic-
 - **Evidence:** `tests/test_renderer.py` 12 pass and `tests/test_engine_render.py` 3 pass; full suite passes; benchmark (4 CPUs, 1080×1920): draw 80 ms/frame, sequential 8.4 frames/s, 4 workers 23.5 frames/s, mux 0.26 s per 4 s, encoder 140 MB per 1-thread process.
 - **Outside my files:** none.
 - **Not done:** no complete 1,800-frame production render (waits for integration approval, as the brief asks); memory estimate calibrated on one story.
+
+### Agent 7: QA and Video Quality Engineer
+
+- **Built:** independent probes over the built Short (`qa/probes.py`: bone lengths, joint pops, frozen, foot slide, floor contact, blinks, breathing, z-order, held props, prop continuity, overlap, framing, camera speed, story structure, event frames, references, captions, sound-in-beat); `scripts/qa/run_probes.py`; `scripts/qa/validate_render.py` (ffprobe + every frame decoded + R128 + clipping + silences + measured sound onsets); `tests/test_qa_release.py`; `docs/QA_TEST_PLAN.md`; `docs/QA_REPORT.md` with `docs/qa/` reports; brief `.claude/agents/qa-engineer.md`.
+- **Evidence:** production render last_slice validated (1080×1920, 30 fps, 1,800 frames, H.264 High yuv420p, AAC 48 kHz, faststart, −14.0 LUFS, −1.7 dBTP, 0 clipped, worst sound onset 17 ms); pizza_heist and gift_swap previews validated; frames inspected by eye; full suite passes.
+- **Defects filed:** Q01 (Agent 1), Q02–Q05 (Agent 3); X09 still open (Agent 2). No other agent's file was edited.
+- **Release:** **not approved**: Q02 (HIGH) is open.
 
 ### Agent 6: GitHub Actions and DevOps Engineer
 
