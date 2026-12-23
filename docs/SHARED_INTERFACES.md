@@ -1,0 +1,240 @@
+# Shared interfaces
+
+Contract version **1.0**, written from the code as it is now. Every agent
+codes against these definitions. Only the orchestrator changes them: edit
+this file, bump the version, list the affected modules, and add follow-up
+tasks to `AGENT_TASK_BOARD.md`.
+
+## 1. Video targets
+
+| | Production | Preview |
+|---|---|---|
+| Size | 1080 × 1920 (9:16) | 540 × 960 |
+| Frame rate | 30 fps (constant) | 15 fps |
+| Duration | 55–60 s, target 60 s (60 s = 1,800 frames) | whatever the story needs (not range-checked) |
+| Video | H.264 (libx264 `-preset medium -crf 20`), yuv420p, High profile | same |
+| Audio | AAC 192 kb/s, 48 kHz stereo | same |
+| Loudness | −14 LUFS integrated (accept −15.5 to −12.5), true peak ≤ −1 dBTP (mixer aims for −1.5) | same |
+| Container | MP4, `+faststart` (moov before mdat) | same |
+
+These are defined in `shorts/render.py` (`MODES`, `X264`),
+`audio/shorts_mixer.py` (`TARGET_I`, `TARGET_TP`, `SR`),
+`shorts/timeline.py` (`PRODUCTION_RANGE`, `TARGET_SECONDS`) and
+`shorts/validate.py` (`check()` defaults).
+
+**Frame index.** Frame `i` shows time `t = i / fps`. Event times convert to
+frames with `timeline.frame(t, fps) = round(t * fps)`. Frames run from 0 to
+`frames − 1`, where `frames = round(duration * fps)`.
+
+## 2. Coordinate systems
+
+All lengths are floats, and y points down everywhere.
+
+| Space | Origin | Units | Used by |
+|---|---|---|---|
+| **Logical screen** | top-left of a 1080×1920 frame | logical px | captions, bubbles, overlays, screen VFX. Output is scaled by `k = width / 1080` |
+| **World** | top-left of the set image, `BW = 1.9·1080`, `BH = 1.1·1920` | world px | character x, props, world VFX, camera |
+| **Character local** | between the hips at standing height | character units (stick figure ≈ 932 tall) | `Pose`, IK targets, `Character.solve` joints |
+
+- **Ground line:** `ground = BH·FLOOR_LINE + BH·(1−FLOOR_LINE)·0.3`, in world px.
+- **Character local → world:** a figure at world x `X` with scale `sc` and squash `s` maps local `(lx, ly)` to
+  `wx = X + sc·lx/√s`, `wy = ground + sc·s·(ly − (thigh + shin + 12))`
+  (`Short.to_world`).
+- **Camera → screen:** `sx = (wx − cx)·zoom + 540 + shake_x`, `sy = (wy − cy)·zoom + 960 + shake_y`.
+- **Angles:** limb angles use `vec(a, L) = (sin a, cos a)·L`, where 0° points down. `Pose.lean` greater than 0 tilts the torso toward screen right. `Pose.turn` greater than 0 faces screen right.
+- **Facing:** `fd = +1` means facing screen right and `fd = −1` means facing screen left. The near (front) hand is `"l"` when `fd > 0` and `"r"` otherwise.
+
+## 3. Story format (input)
+
+This is a JSON object. `shorts/skit.py:_clean` normalizes it and
+`shorts/timeline.py:validate` checks it. The full schema is
+`skit.SCHEMA_HINT`. Required keys are marked ★.
+
+```jsonc
+{
+  "title": "…",                    // ★ ≤ 90 chars
+  "location": "kitchen",           // one of skit.LOCATIONS (fallback: living room set)
+  "music": {"beds": [{"mood": "funny|suspense|chill", "start": 0, "end": 35, "volume_db": -20}]},
+  "characters": [                  // ★ 1–3
+    {"name": "Max", "look": "cap", "home": "left|center|right|…", "depth": "rear|main|front"}],
+  "props": [                       // world props (props.PROP_KINDS)
+    {"id": "table", "kind": "table", "at": "center"},
+    {"id": "box",   "kind": "pizza_box", "on": "table"},
+    {"id": "slice", "kind": "pizza_slice", "in": "box"}],
+  "beats": [{                      // ★ 1–40, played in order
+    "act": "hook|escalation|twist|climax|outro",
+    "seconds": 2.5,                // ★ > 0 (cleaned to 0.4–8)
+    "camera": "wide|establish|medium|close|punch|reaction|follow|pan",
+    "focus": "Max", "transition": "smooth|cut|whip",
+    "caption": "*ONE* slice left…", "caption_style": "pop|bounce|shake|slide|typewriter|emphasis|fade",
+    "sfx": [{"name": "vine_boom", "at": 0.0, "volume": 1.0}],
+    "vfx": [{"kind": "exclaim", "who": "Max", "at": 0.0, "seconds": 0.9, "anchor": "head"}],
+    "actions": [{"who": "Max", "do": "grab", "emotion": "joyful",
+                 "target": "slice", "to": "table", "at": 0.0, "say": "…"}]
+  }]
+}
+```
+
+**Five-act structure** (`timeline.ACT_WINDOWS`): hook 0–5 s, escalation 5–35 s, twist 35–48 s, climax 48–55 s, outro 55–60 s (it should end on the opening framing so it loops).
+
+**Validation errors.** `validate()` returns a list of problem strings, and `compile_story` raises `TimelineError(problems)` if the list is not empty. It reports:
+- no characters, duplicate names or duplicate prop ids
+- no beats, or a beat with a duration ≤ 0
+- an unknown focus, actor, `target`, `to` place, VFX character, or prop `on` / `in` reference
+- negative `at`, SFX or VFX times
+- overlapping actions for the same character within a beat
+- in production mode, a total duration outside 55–60 s
+- a sound, VFX, caption or voice line outside the video
+
+## 4. Timeline (compiled)
+
+`shorts/timeline.py`, produced by `compile_story(story, fps, lines, mode, duration_range)`.
+All times are in seconds from the start of the video.
+
+| Dataclass | Fields |
+|---|---|
+| `Timeline` | `title, fps, duration, beats` (cleaned beats plus `start` / `end`), `shots, captions, sounds, vfx, lines, music`; property `frames` |
+| `Shot` | `start, end, kind` (camera name), `focus, transition` |
+| `CaptionEvent` | `text, start, end, style` |
+| `SoundEvent` | `name, t, volume=1.0, speed=1.0` |
+| `VfxEvent` | `kind, start, end, who="", anchor="head"` (one of head, hand, mouth, feet, body, screen, world), `pos=None` (world px), `scale, rotation` (degrees), `opacity, ease, seed` |
+| `Line` | `who, text, start, end, wav=""` (an empty `wav` means a bubble only, with a synthetic mouth flap) |
+
+Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "wav", "text"}}`. A beat is never shorter than its line plus 0.5 s. In production, `fit_duration` scales beat lengths (0.7–1.6×) to land inside 55–60 s.
+
+## 5. Characters and animation events
+
+`animation/rig2d/`
+
+- **Character:** `StickFigure(Design(name), look="cap glasses …")`. Proportions in units: thigh 185, shin 175, torso 250, neck 10, head_r 150, upper_arm 150, forearm 140. Scale is `sc = 0.47·1920 / standing_height` (0.42 with 3 characters), with ±5 % per name.
+- **`Pose`** (`rig.py`) is a per-frame pose:
+  - limb angles: `l_arm, l_fore, r_arm, r_fore, l_leg, l_shin, r_leg, r_shin`
+  - body: `lean, head, turn, look, lift, breath, squash`
+  - face: `emotion, blink, mouth, viseme, eye_x, eye_y`
+  - planted feet: `l_foot / r_foot` with `hip_drop`
+  - arm IK: `l_reach / r_reach` target in character-local units, with weight `l_reach_w / r_reach_w` from 0 (FK) to 1 (IK)
+- **`Beat`** (`actions.py`) is an animation event for one character: `start, end, action, emotion, speaking, text, x_from, x_to` (world px), `facing` (−1 to 1), `look_at, target, hold_at, mouth_at` (character units), `side` ("l" / "r"), `blend_in` (s), `ease` (an easing name).
+- **`Performer(name, beats, seed, envelope, fps, scale, leg)`**:
+  - `pose(t, speaker_x)` returns `(Pose, x)`
+  - `x_at(t)` returns the world x
+  - `squash_at(t)` returns the vertical stretch, within 1 ± 0.16; draw x scaled by 1/√s about the feet
+  - `beat_at(t)` returns the index of the current beat
+- **Actions:** `skit.ACTIONS`. Moving actions are `MOVING = {walk, run, sneak, tiptoe}`, and IK actions are `TARGET_ACTIONS = {reach, grab, hold, chew}`.
+- **States:** `states.STATES` covers the 22 required state names. `resolve(name)` gives the entry time, easing, impact and whether the state moves.
+- **Easing names** (`easing.EASINGS`): `linear, ease_in_cubic, ease_out_cubic, ease_in_out_cubic, ease_out_back, ease_in_back, ease_out_elastic, ease_out_bounce, smoothstep`, plus camelCase aliases. Also `spring(t, stiffness, damping, mass)`, `spring_impulse`, `smooth_damp`, `cubic_bezier`. All of these are deterministic and depend only on time, not on frame rate.
+
+## 6. Scene graph
+
+`shorts/layers.py`
+
+- **Draw order:** layers in strict order, then `z`, then insertion order:
+  `0 BACKGROUND · 1 BG_DECOR · 2 FURNITURE (props) · 3 REAR · 4 MAIN · 5 FRONT (characters by depth) · 6 VFX · 7 CAPTIONS (captions + bubbles) · 8 OVERLAY (vignette)`.
+  A held prop is drawn in its holder's layer, just above the holder.
+- **`DrawList.add(layer, fn(canvas), z, name)`** with `.run(canvas)` and `.order()`. `Short.draw_order(t)` lists the draw calls of a frame, for tests.
+- **`Stage(world_w, world_h, frame_w, frame_h, ground, body_w, margin=0.04, gap=0.30)`**:
+  - `spot(name)`: left, center, right, far_left, far_right, offscreen_left, offscreen_right
+  - `min_gap = max(0.3·frame_w, 1.08·body_w)`
+  - `clamp_on_screen(x)` keeps the safe margins
+  - `free_spot(target, taken, start)` returns the nearest free place without walking through anyone
+
+## 7. Prop interactions
+
+`shorts/props.py` and `shorts/choreo.py`
+
+- **`Prop`:**
+  - `id, kind` (one of `PROP_KINDS`: table, chair, pizza_box, pizza_slice, cup, phone, laptop, gift_box, door, food, plate)
+  - `x, y` (world px, bottom centre), `scale` (world px per unit), `layer`
+  - `parent` / `inside`: sits on a parent, or is hidden inside it until it is opened
+  - `events`, `bites_to_finish`
+- **`PropEvent(t, kind, who, side, pos, dur, spin)`**, where kind is one of:
+  - `place`
+  - `open` / `close` (with `dur`)
+  - `attach` (to a hand)
+  - `detach` (flies over `dur` to `pos`, turning `spin` degrees)
+  - `bite`
+  - `consume`
+- **`PropWorld.state(id, t, hand)`** returns `PropState(x, y, rotation, owner, side, open, bites, visible, held)`. It is a pure function of `t`.
+- **Hand function:** `hand(who, side, t) → (world x, world y, facing)`, supplied by `Short.hand`.
+- **Continuity rules:**
+  - A prop never teleports. An attach blends from its resting place into the fist over 0.15 s.
+  - A detach always flies on an arc and lands with `ease_out_bounce`.
+  - Before any grab, the choreographer walks the character within reach.
+  - Low targets make the character crouch.
+- **Event sequence in a story:** approach (`walk to=<prop>`), reach / open, grab (attach at 47 % of the beat), hold, move (walking while holding), release / drop / fall (detach), consume (`eat`: one bite every 1.6 s with munch and crumbs; the food disappears after `bites_to_finish`).
+
+## 8. Camera
+
+`shorts/camera.py`
+
+- **`CameraPath(timeline, stage, char_box, positions, seed)`**:
+  - `.shakes = [ShakeTrigger(t, amount_px, decay)]`
+  - `.extent(name, t) → (left, right)` gives half-widths, used for framing
+  - `.build()` pre-computes every frame
+  - `.at(t) → (cx, cy, zoom, shake_x, shake_y)`
+- **Shot kinds and framing:**
+  - `wide`: fits the characters on screen, 0.91 ≤ zoom ≤ 1.08, slow drift
+  - `establish`: push-in
+  - `pan`: sweep
+  - `follow`: smooth-damp at 0.35 s
+  - `medium`: 1.45×
+  - `close`: 2.05×
+  - `reaction`: spring to 2.0×
+  - `punch`: fast spring to 2.2×
+- **Transitions:**
+  - `smooth`: 0.42 s ease_in_out_cubic
+  - `whip`: 0.18 s ease_out_back; punch shots also use 0.18 s
+  - `cut`: instant
+- **Shakes:** deterministic seeded noise with an exponential decay, triggered by punch shots, impact or vine_boom sounds, and falls.
+- **Determinism:** the camera depends only on time, so parallel workers agree.
+
+## 9. VFX and captions
+
+- **VFX kinds** (`effects.KINDS`): exclaim, question, anger, steam, sweat, motion_lines, speed_lines, crumbs, dust, impact, stars, hearts, zzz, symbols, explosion/boom, flash.
+  - Pop-in uses `ease` over 0.18 s, and fade-out over the last 0.25 s.
+  - `Effects.draw(canvas, ev, t, x, y, unit_radius, facing, screen)`.
+- **Captions** (`captions.CaptionRenderer.draw(canvas, ev, t, avoid_rects)`):
+  - Inter Black (or DejaVu Sans Bold), white with a dark outline.
+  - `*word*` marks emphasis in yellow.
+  - Words appear in sequence, styled as in §3.
+  - Placement: the top safe zone (y ≥ 250), or the bottom zone (bottom ≤ 1500) when the caption would cover the focus face. Side margin 70.
+- **Bubbles:** `BubbleRenderer.draw(canvas, x, y, text, start, end, t)` pops in and reveals words as the line plays.
+
+## 10. Audio events
+
+- **Event names** are the keys of `assets/sfx/manifest.json` `events`:
+  - required: whoosh, pop, footstep_sneak, munch, vine_boom, record_scratch, anger_steam, sad_trombone, impact, jump, fall, notification, laughter, transition
+  - extra and legacy: suspense, footsteps, slurp, crash, gasp, drumroll, click, snore, boing, thud, ding, laugh
+- **Manifest entry:** `path, volume, speed, start_offset, pitch_variation` (± semitones), `fallback` (`procedural:<name>` or `event:<name>`), `license, description`, and an optional `download {url, sha256, license, source}`.
+- **`SfxLibrary.resolve(name) → Resolved(name, file, entry, origin)`**, where origin is `manifest | asset_dir | download | procedural`. `music(mood, seed) → (loop file, volume dB)`.
+- **Mixer** (`audio/shorts_mixer.py`):
+  - inputs: `Trigger(file, t, volume, speed, offset)` and `Bed(file, start, end, volume_db, fade)`
+  - `mix(triggers, voices, beds, duration, out_wav, work)` writes 48 kHz stereo PCM, normalized with two-pass loudnorm (I −14, TP −1.5, LRA 11) and returns stats
+  - `triggers_from_events(sounds, library, seed)` turns sound events into triggers
+  - the music is ducked under the SFX and voice bus with `sidechaincompress`
+
+## 11. Rendering interface
+
+- **Facade:** `Short(story, settings=None, work_dir, width, height, fps, voices, mode, duration_range, log)` builds everything. Its methods:
+  - `frame(canvas, t)` draws one frame (pure in `t`)
+  - `soundtrack(path) → stats`
+  - `render(out_path, workers) → Path`
+  - `metadata() → dict`
+- **`shorts.render.render_short(short, out, workers, retries=2, per_batch, keep_temp, log, metadata)`:**
+  1. Mixes the soundtrack.
+  2. Forks `workers` processes (default `nproc`, or `RENDER_WORKERS`). Each renders contiguous frame batches into x264 segments.
+  3. Retries a failed batch up to `retries` times.
+  4. Concatenates the segments with `-c copy`, muxes in AAC with `+faststart`, and writes `<out>.json` metadata.
+  5. Cleans up its temporary files.
+- **`shorts.validate.check(path, width, height, fps, frames, min_seconds, max_seconds, loudness)`** returns `{ok, problems[], width, height, fps, frames` (counted packets), `duration, video_codec, pix_fmt, audio_codec, sample_rate, atoms, loudness}`.
+- **Command line:**
+  - `python scripts/render_video.py --mode preview|production [--template NAME | --story FILE | --idea TEXT] [--out DIR] [--workers N] [--voices]`
+  - `python scripts/validate_video.py FILE [--mode …] [--frames N] [--loudness]`
+
+## 12. Error handling
+
+- **Story problems:** `TimelineError(problems: list[str])`. Callers print the list. `write_skit` falls back to a built-in story when the LLM's story fails validation.
+- **Manifest problems:** `ManifestError`. A missing or broken sound file is never fatal: the fallback chain goes on to the procedural sound and logs why.
+- **FFmpeg failures:** `RuntimeError` carrying the last lines of stderr, from `shorts_mixer._run` or a render batch. A render batch is retried, then fails the whole render.
+- **Optional features** (TTS voices, Groq, the Inter font) degrade with a log line, never silently: bubbles only, built-in story, DejaVu Sans Bold.
+- **Entry points:** they exit with code 1 when rendering or validation fails, and `validation.json` lists the problems. Never report success without a passing `check()`.
+- **Logs:** `[module] message` lines. `scripts/render_video.py` mirrors them to `<out>/render.log`.

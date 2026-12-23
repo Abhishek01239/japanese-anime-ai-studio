@@ -1,0 +1,88 @@
+"""Render a stickman Short in preview or production mode, then validate it.
+
+    python scripts/render_video.py --mode preview                     # 540x960, 15 fps
+    python scripts/render_video.py --mode production                  # 1080x1920, 30 fps, 55-60 s
+    python scripts/render_video.py --template gift_swap --workers 4
+    python scripts/render_video.py --story my_story.json --out out/   # your own story JSON
+    python scripts/render_video.py --idea "monday mornings"           # Groq writes it (GROQ_API_KEY)
+
+Writes <out>/<name>.mp4, <name>.json (metadata), story.json, validation.json
+and render.log. Exit code 1 if rendering or validation fails.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--mode", choices=["preview", "production"], default="preview")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--template", default=None, help="built-in story (last_slice, gift_swap)")
+    g.add_argument("--story", default=None, help="story JSON file")
+    g.add_argument("--idea", default=None, help="let Groq write a story about this")
+    p.add_argument("--out", default=str(ROOT / "output"), help="output folder")
+    p.add_argument("--name", default="youtube_short")
+    p.add_argument("--workers", type=int, default=None, help="render processes (default: nproc)")
+    p.add_argument("--voices", action="store_true", help="speak lines with the local TTS")
+    p.add_argument("--seed", type=int, default=None)
+    p.add_argument("--keep-temp", action="store_true")
+    args = p.parse_args(argv)
+
+    from shorts.director import Short
+    from shorts.render import MODES
+    from shorts.stories import template
+    from shorts.validate import check
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    log_f = open(out / "render.log", "a", encoding="utf-8")
+
+    def log(msg):
+        line = f"{time.strftime('%H:%M:%S')} {msg}"
+        print(line, flush=True)
+        log_f.write(line + "\n")
+        log_f.flush()
+
+    settings = None
+    if args.story:
+        story = json.loads(Path(args.story).read_text(encoding="utf-8"))
+    elif args.idea is not None:
+        from config.settings import load_settings
+        from shorts.skit import write_skit
+        settings = load_settings()
+        story, source = write_skit(settings, args.idea, random.Random(args.seed))
+        log(f"story source: {source}")
+    else:
+        story = template(args.template or "last_slice")
+    if args.voices and settings is None:
+        from config.settings import load_settings
+        settings = load_settings()
+    m = MODES[args.mode]
+    t0 = time.time()
+    short = Short(story, settings, out / "work", width=m["width"], height=m["height"], fps=m["fps"],
+                  voices=args.voices, mode=args.mode, log=log)
+    (out / "story.json").write_text(json.dumps(short.skit, indent=2, ensure_ascii=False), encoding="utf-8")
+    log(f"timeline: {short.duration:.2f}s, {short.frames} frames, {len(short.tl.beats)} beats, "
+        f"{len(short.tl.sounds)} sounds, {len(short.tl.vfx)} effects")
+    video = short.render(out / f"{args.name}.mp4", workers=args.workers, log=log,
+                         keep_temp=args.keep_temp)
+    rep = check(video, m["width"], m["height"], m["fps"], frames=short.frames,
+                min_seconds=55 if args.mode == "production" else None,
+                max_seconds=60 if args.mode == "production" else None, loudness=True)
+    (out / "validation.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
+    log(f"validation: {'OK' if rep['ok'] else 'FAILED ' + '; '.join(rep['problems'])}")
+    log(f"total {time.time() - t0:.0f}s -> {video}")
+    return 0 if rep["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

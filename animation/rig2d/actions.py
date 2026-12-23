@@ -14,7 +14,9 @@ import random
 import re
 from dataclasses import dataclass, field
 
+from animation import easing as E
 from animation.rig2d.rig import Pose, lerp_pose
+from animation.rig2d.states import resolve as resolve_state
 
 # words in a story action -> action name; checked in order, first match wins
 ACTION_WORDS = [
@@ -51,7 +53,7 @@ FACE_EMOTION = {"excited": "happy", "joyful": "joyful", "shocked": "surprised", 
                 "scared": "scared", "surprised": "surprised", "determined": "determined",
                 "curious": "curious", "tired": "tired", "hyper": "hyper", "bored": "tired",
                 "sleepy": "tired", "confused": "curious", "nervous": "scared"}
-MOVING = {"walk", "run"}
+MOVING = {"walk", "run", "sneak", "tiptoe"}
 
 
 def set_arm(p: Pose, side: str, a: float, b: float, fd: int):
@@ -149,9 +151,135 @@ def _celebrate(p, u, dur, fd, side, other):
     p.emotion = "joyful"
 
 
+def _listen(p, u, dur, fd, side, other):
+    """Attentive: head tilted toward the speaker, small nods, eyes on them."""
+    p.head = fd * 7 + 4 * max(0.0, math.sin(u * 2 * math.pi * 0.7))
+    p.eye_x = 0.6 * fd
+    p.l_arm = p.r_arm = 6
+    p.l_fore = p.r_fore = 14
+
+
+def _confused(p, u, dur, fd, side, other):
+    c = E.ease_out_back(u / 0.4)
+    p.l_arm = p.r_arm = 12 + 22 * c
+    p.l_fore = p.r_fore = -55 * c
+    p.l_hand = p.r_hand = "open"
+    p.head = -fd * 14 * c + 3 * math.sin(u * 3)
+    p.eye_y, p.eye_x = -0.4, -0.3 * fd
+    p.emotion = "curious"
+
+
+def _reach_w(u, t_in=0.45):
+    return E.ease_out_cubic(u / t_in)
+
+
+def _reach(p, u, dur, fd, side, other, target=None):
+    """Arm stretches to a point (IK); the body leans in."""
+    w = _reach_w(u)
+    if target is not None:
+        setattr(p, f"{side}_reach", target)
+        setattr(p, f"{side}_reach_w", w)
+    else:
+        set_arm(p, side, 10 + 75 * w, 6, fd)
+    p.lean = fd * 9 * w
+    p.head = fd * 6 * w
+    p.eye_y = 0.4 * w
+    setattr(p, f"{side}_hand", "open")
+    _crouch(p, _low(target, w), fd)
+
+
+def _crouch(p, k, fd):
+    """Bend the knees (the hips drop because the feet stay on the floor) and lean in."""
+    if k <= 0:
+        return
+    p.l_leg = p.r_leg = 45 * k
+    p.l_shin = p.r_shin = 130 * k
+    p.lean += fd * 30 * k
+    p.head += fd * 8 * k
+
+
+def _low(target, w):
+    """How far to crouch for a hand target (0 at waist height, 1 for the floor)."""
+    return max(0.0, min(1.0, (target[1] - 60) / 260)) * w if target is not None else 0.0
+
+
+def _grab(p, u, dur, fd, side, other, target=None, hold_at=None):
+    """Reach (0-45%), close the hand (45-60%), pull it back to the chest (60-100%)."""
+    k = u / max(0.1, dur)
+    if target is None:
+        _take(p, u, dur, fd, side, other)
+        return
+    back = E.ease_in_out_cubic((k - 0.6) / 0.4)
+    tgt = target if hold_at is None else (target[0] + (hold_at[0] - target[0]) * back,
+                                          target[1] + (hold_at[1] - target[1]) * back)
+    setattr(p, f"{side}_reach", tgt)
+    setattr(p, f"{side}_reach_w", E.ease_out_cubic(k / 0.45))
+    setattr(p, f"{side}_hand", "fist" if k > 0.5 else "open")
+    lean = E.ease_out_cubic(k / 0.45) * (1 - back)
+    p.lean = fd * 10 * lean
+    p.head = fd * 6 * lean
+    p.eye_y = 0.5 * lean
+    _crouch(p, _low(target, lean), fd)
+
+
+def _hold(p, u, dur, fd, side, other, hold_at=None):
+    if hold_at is not None:
+        bob = 6 * math.sin(u * 2.2)
+        setattr(p, f"{side}_reach", (hold_at[0], hold_at[1] + bob))
+        setattr(p, f"{side}_reach_w", 1.0)
+    else:
+        set_arm(p, side, 30, 95, fd)
+    setattr(p, f"{side}_hand", "fist")
+
+
+def _chew(p, u, dur, fd, side, other, mouth_at=None, hold_at=None):
+    """Bring the food to the mouth for a bite, then chew with the hand lowered."""
+    cyc = u % 1.6
+    to_mouth = E.ease_in_out_cubic(cyc / 0.35) * (1 - E.ease_in_out_cubic((cyc - 0.55) / 0.35))
+    if mouth_at is not None and hold_at is not None:
+        tgt = (hold_at[0] + (mouth_at[0] - hold_at[0]) * to_mouth,
+               hold_at[1] + (mouth_at[1] - hold_at[1]) * to_mouth)
+        setattr(p, f"{side}_reach", tgt)
+        setattr(p, f"{side}_reach_w", 1.0)
+    else:
+        set_arm(p, side, 40, 95 + 30 * to_mouth, fd)
+    setattr(p, f"{side}_hand", "fist")
+    p.mouth = 0.55 * to_mouth + 0.3 * abs(math.sin(u * 2 * math.pi * 3.2)) * (1 - to_mouth)
+    p.viseme = "o" if to_mouth > 0.5 else "m"
+    p.head = -fd * 6 * to_mouth + 2 * math.sin(u * 2 * math.pi * 3.2)
+    p.blink = 0.85 if 0.35 < cyc < 0.6 else 0.0      # eyes shut in bliss at the bite
+
+
+def _fall(p, u, dur, fd, side, other):
+    """Slip: feet fly forward, the body drops onto the floor, arms flail."""
+    k = E.ease_in_cubic(min(1.0, u / 0.45))
+    p.l_leg = p.r_leg = fd * 0 + 70 * k
+    p.l_shin = p.r_shin = 10 * k
+    p.lean = -fd * 28 * k
+    p.head = -fd * 10 * k
+    p.l_arm, p.r_arm = 60 + 90 * k + 15 * math.sin(u * 30), 60 + 90 * k - 15 * math.sin(u * 30)
+    p.l_fore = p.r_fore = 20
+    p.emotion = "surprised"
+    p.mouth = 0.7
+    p.turn = 0.25 * fd
+
+
+def _recover(p, u, dur, fd, side, other):
+    k = E.ease_out_cubic(u / max(0.3, dur * 0.7))
+    p.l_leg = p.r_leg = 70 * (1 - k) + 3
+    p.l_shin = p.r_shin = 60 * (1 - k)
+    p.lean = -fd * 20 * (1 - k)
+    p.head = fd * 10 * (1 - k) + 3 * math.sin(u * 6) * (1 - k)
+    p.l_arm = p.r_arm = 30 * (1 - k) + 8
+    p.emotion = "tired" if k < 0.7 else p.emotion
+
+
+TARGET_ACTIONS = {"reach", "grab", "hold", "chew"}
+
 SKIT_ACTIONS = {"drink": _drink, "eat": _eat, "take": _take, "sweep": _sweep, "type": _type,
                 "phone": _phone, "sleep": _sleep, "facepalm": _facepalm, "shock": _shock,
-                "talk": _talk, "celebrate": _celebrate}
+                "talk": _talk, "celebrate": _celebrate, "listen": _listen,
+                "confused": _confused, "fall": _fall, "recover": _recover}
 
 
 def parse_action(text: str) -> str | None:
@@ -198,6 +326,12 @@ class Beat:
     x_to: float = 0.0        # ... and at its end (differs for walk / run)
     facing: float = 0.0      # -1..1 resting turn
     look_at: float | None = None   # stage x to look toward
+    target: tuple | None = None    # reach / grab: hand target in character units
+    hold_at: tuple | None = None   # grab / hold / chew: where the hand carries things
+    mouth_at: tuple | None = None  # chew: where the mouth is
+    side: str | None = None        # which hand acts ("l" / "r"); default: the near one
+    blend_in: float | None = None  # seconds to blend in (default: the state's entry time)
+    ease: str | None = None        # blend curve (default: the state's)
 
 
 @dataclass
@@ -210,6 +344,7 @@ class Performer:
     blend: float = 0.32
     scale: float = 1.0       # stage pixels per character unit
     leg: float = 400.0       # character's leg length (units)
+    squash_max: float = 0.16 # squash-and-stretch limit (fraction of height)
 
     def __post_init__(self):
         rnd = random.Random(self.seed)
@@ -221,6 +356,46 @@ class Performer:
                 self.blinks.append(t + 0.28)      # double blink
             t += rnd.uniform(2.2, 5.0)
         self.gestures = [rnd.random() for _ in range(400)]
+        self.darts = []                       # (time, eye x, eye y) little glances
+        t = rnd.uniform(1.0, 2.5)
+        end = self.beats[-1].end + 5 if self.beats else 10
+        while t < end:
+            self.darts.append((t, rnd.uniform(-0.45, 0.45), rnd.uniform(-0.25, 0.2)))
+            t += rnd.uniform(1.4, 3.2)
+        self.kicks = []                       # (time, amplitude): squash-and-stretch springs
+        prev = None
+        for b in self.beats:
+            st = resolve_state(b.action)
+            amp = st.impact
+            if prev is not None and prev.action in ("run",) and b.action not in MOVING:
+                amp = max(amp, 0.1)           # skid to a stop
+            if prev is not None and prev.action == "fall" and b.action != "fall":
+                amp = max(amp, 0.06)
+            if prev is not None and (prev.facing >= 0) != (b.facing >= 0) \
+                    and b.action not in MOVING:
+                amp = max(amp, 0.04)          # fast turn
+            if amp:
+                self.kicks.append((b.start, amp))
+            if b.action == "fall":            # landing on the floor
+                self.kicks.append((b.start + 0.45, 0.16))
+            if b.action == "jump":
+                k = 0.0
+                while b.start + k + 0.85 < b.end:
+                    self.kicks.append((b.start + k + 0.85, 0.1))
+                    k += 1.4
+            prev = b
+
+    def squash_at(self, t: float) -> float:
+        """Vertical stretch factor (1 = rest; <1 squashed, >1 stretched) from the kicks.
+
+        The kick first squashes (impact) then wobbles back; the drawing scales
+        x by 1/sqrt(s) so the figure keeps roughly the same area."""
+        v = 0.0
+        for t0, amp in self.kicks:
+            d = t - t0
+            if 0 < d < 1.5:
+                v -= amp * E.spring_impulse(d, frequency=2.6, decay=6.0)
+        return 1.0 + max(-self.squash_max, min(self.squash_max, v))
 
     # -- helpers ----------------------------------------------------------------
     def beat_at(self, t: float) -> int:
@@ -293,6 +468,18 @@ class Performer:
             p.sway = -direction * (0.5 if action == "run" else 0.25) + 0.12 * sw
             if action == "run":
                 p.l_hand = p.r_hand = "fist"
+            elif action == "sneak":         # cartoon sneak: hands up like paws, head low
+                p.r_arm = 52 + 10 * sw * direction
+                p.l_arm = 52 - 10 * sw * direction
+                p.r_fore, p.l_fore = -direction * 115, direction * 115
+                p.head = direction * 12
+                p.eye_x = 0.6 * direction
+                p.emotion = "curious" if p.emotion == "neutral" else p.emotion
+            elif action == "tiptoe":        # arms out for balance, shoulders up
+                p.r_arm = p.l_arm = 34 + 6 * math.sin(4 * math.pi * g["phase"])
+                p.r_fore, p.l_fore = -direction * 50, direction * 50
+                p.lift = 10 + 6 * abs(math.sin(2 * math.pi * g["phase"]))
+                p.eye_x = 0.4 * direction
             return p
         if action == "wave":
             set_arm(p, side, 150, -25 - 28 * math.sin(u * 2 * math.pi * 2.2), fd)
@@ -431,14 +618,44 @@ class Performer:
             p.l_leg = p.r_leg = 20
             p.l_shin = p.r_shin = 70
             p.squash = 0.95
+        elif action in TARGET_ACTIONS:
+            side = beat.side or side
+            other = "l" if side == "r" else "r"
+            if action == "reach":
+                _reach(p, u, dur, fd, side, other, beat.target)
+            elif action == "grab":
+                _grab(p, u, dur, fd, side, other, beat.target, beat.hold_at)
+            elif action == "hold":
+                _hold(p, u, dur, fd, side, other, beat.hold_at)
+            else:
+                _chew(p, u, dur, fd, side, other, beat.mouth_at, beat.hold_at)
         elif action in SKIT_ACTIONS:
             SKIT_ACTIONS[action](p, u, dur, 1 if facing >= 0 else -1, side, other)
         elif action == "look":
             p.look = 0.25 * (1 if facing >= 0 else -1)
         if beat.speaking and action in ("idle", "look", "nod", "clutch", "work", "sigh",
-                                        "angry", "bounce"):
+                                        "angry", "bounce", "listen"):
             self._talk_gestures(p, u, beat, side, other, action)
+        if action in ("idle", "listen", "hold", "think", "sigh"):
+            self._idle_life(p, t)
         return p
+
+    def _idle_life(self, p: Pose, t: float):
+        """Never frozen: slow weight shift between the legs and glances around."""
+        w = math.sin(t * 2 * math.pi / 5.5 + self.seed % 5)
+        p.l_leg += 2.5 * w
+        p.r_leg -= 2.5 * w
+        p.lean += 1.6 * w
+        dart = None
+        for d in self.darts:
+            if d[0] <= t:
+                dart = d
+            else:
+                break
+        if dart is not None and t - dart[0] < 0.9:
+            k = E.ease_out_cubic((t - dart[0]) / 0.12) * (1 - E.ease_in_out_cubic((t - dart[0] - 0.6) / 0.3))
+            p.eye_x += dart[1] * k
+            p.eye_y += dart[2] * k
 
     def _talk_gestures(self, p: Pose, u: float, beat: Beat, side, other, action):
         """Beat gestures while speaking: a new hand gesture every 1.2-1.8 s."""
@@ -467,10 +684,14 @@ class Performer:
         i = self.beat_at(t)
         b = self.beats[i]
         p = self.action_pose(b.action, t, b)
-        if i > 0 and t - b.start < self.blend:
+        st = resolve_state(b.action)
+        blend = b.blend_in if b.blend_in is not None else (
+            st.entry if b.action != "idle" or i == 0 else self.blend)
+        curve = E.get(b.ease or st.ease)
+        if i > 0 and t - b.start < blend:
             prev = self.beats[i - 1]
-            # ease out with a little overshoot: limbs settle like they have weight
-            w = back_out((t - b.start) / self.blend)
+            # entry curve per state (overshoot by default: limbs settle with weight)
+            w = curve((t - b.start) / blend)
             p = lerp_pose(self.action_pose(prev.action, t, prev), p, w)
             p.lift = max(0.0, p.lift)
             p.blink = min(1.0, max(0.0, p.blink))

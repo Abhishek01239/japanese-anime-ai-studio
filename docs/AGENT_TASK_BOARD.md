@@ -1,0 +1,69 @@
+# Agent task board
+
+The orchestrator maintains this board (see `.claude/agents/master-orchestrator.md`).
+
+Statuses: `NOT_STARTED` · `IN_PROGRESS` · `BLOCKED` · `REVIEW_REQUIRED` · `TESTING` · `COMPLETED`
+
+The status column records reality only:
+- `COMPLETED` needs passing tests or a validated render on a recorded commit.
+- Commit is `—` until the work is committed.
+
+Contract version: SHARED_INTERFACES 1.0. Development branch: `claude/optimistic-allen-b2d5fc`.
+
+## Agents
+
+| # | Agent | Agent file | Status of brief |
+|---|---|---|---|
+| 0 | Master Orchestrator | `.claude/agents/master-orchestrator.md` | written |
+| 1 | Animation Engineer | `.claude/agents/animation-engineer.md` | waiting for the user's prompt |
+| 2 | Story and Timeline Engineer | `.claude/agents/story-timeline-engineer.md` | waiting for the user's prompt |
+| 3 | Scene and Camera Engineer | `.claude/agents/scene-camera-engineer.md` | waiting for the user's prompt |
+| 4 | Audio Engineer | `.claude/agents/audio-engineer.md` | waiting for the user's prompt |
+| 5 | Rendering Engineer | `.claude/agents/rendering-engineer.md` | waiting for the user's prompt |
+| 6 | DevOps Engineer | `.claude/agents/devops-engineer.md` | waiting for the user's prompt |
+| 7 | QA Engineer | `.claude/agents/qa-engineer.md` | waiting for the user's prompt |
+| 8 | Integration Engineer | `.claude/agents/integration-engineer.md` | waiting for the user's prompt |
+
+## Tasks
+
+| ID | Task | Owner | Depends on | Status | Evidence / notes | Commit |
+|---|---|---|---|---|---|---|
+| T00 | Repo audit and upgrade plan | 0 | — | REVIEW_REQUIRED | `docs/VIDEO_ENGINE_UPGRADE_PLAN.md` | — |
+| T01 | Architecture, contracts, task board | 0 | T00 | REVIEW_REQUIRED | `docs/AGENT_ARCHITECTURE.md`, `docs/SHARED_INTERFACES.md`, this file | — |
+| A01 | Easing, spring, smooth damp | 1 | — | REVIEW_REQUIRED | `animation/easing.py` | — |
+| A02 | Arm IK (two-bone) in the rig | 1 | A01 | REVIEW_REQUIRED | `animation/rig2d/ik.py`, `rig.py`; checked by hand: wrist within ~20 units of the target | — |
+| A03 | 22 animation states, transitions and blending | 1 | A01 | REVIEW_REQUIRED | `states.py`, `actions.py` | — |
+| A04 | Idle life, squash and stretch, tiptoe/sneak gaits, crouch for low targets | 1 | A03 | REVIEW_REQUIRED | `actions.py`, `gait.py` | — |
+| A05 | Fix torso lean direction (body leaned backward when walking) | 1 | — | REVIEW_REQUIRED | `rig.py`: `vec(180 − lean)`; seen fixed in frames | — |
+| S01 | 60 s timeline, event compiler, validation | 2 | — | REVIEW_REQUIRED | `shorts/timeline.py` | — |
+| S02 | Story templates (last_slice, gift_swap) | 2 | S01 | REVIEW_REQUIRED | `shorts/stories.py`; both compile to 60.0 s | — |
+| S03 | Extended schema and 60 s, 5-act Groq prompt | 2 | S01 | REVIEW_REQUIRED | `shorts/skit.py` | — |
+| C01 | 9-layer draw order, stage rules | 3 | — | REVIEW_REQUIRED | `shorts/layers.py` | — |
+| C02 | World props and interaction continuity | 3 | C01, A02 | REVIEW_REQUIRED | `shorts/props.py`, `shorts/choreo.py`; in frames, the slice goes box → hand → mouth → floor → hand | — |
+| C03 | Timeline camera, transitions, shakes, framing extents | 3 | S01 | REVIEW_REQUIRED | `shorts/camera.py`; last framing tweak (getting up beside a crouch) not yet re-rendered | — |
+| C04 | Comic VFX | 3 | S01 | REVIEW_REQUIRED | `shorts/effects.py` | — |
+| C05 | Animated captions and speech bubbles | 3 | S01 | REVIEW_REQUIRED | `shorts/captions.py` | — |
+| U01 | SFX manifest, library, fallback chain | 4 | — | REVIEW_REQUIRED | `assets/sfx/manifest.json`, `audio/sfx_library.py`; every sound is procedural (no CC0 files or sources configured) | — |
+| U02 | FFmpeg mixer: ducking, limiter, two-pass loudnorm | 4 | U01 | REVIEW_REQUIRED | `audio/shorts_mixer.py`; 60 s render measured −13.9 LUFS, TP −1.5 dBTP | — |
+| U03 | `assets/sfx/README.md` | 4 | U01 | REVIEW_REQUIRED | written by the docs helper | — |
+| R01 | Parallel batch renderer, retries, concat, mux | 5 | — | REVIEW_REQUIRED | `shorts/render.py`; production 1,800 frames in 80 s on 4 workers | — |
+| R02 | ffprobe validator and CLI scripts | 5 | R01 | REVIEW_REQUIRED | `shorts/validate.py`, `scripts/render_video.py`, `scripts/validate_video.py` | — |
+| D01 | `generate-video.yml` workflow | 6 | R02 | REVIEW_REQUIRED | YAML parses; **never run on GitHub** | — |
+| D02 | `test.yml` installs pytest; `shorts.yml` uses production mode | 6 | — | REVIEW_REQUIRED | YAML parses; never run on GitHub | — |
+| Q01 | Engine test suite (animation, scene, audio, render) | 7 | all | TESTING | 54 new tests in `tests/test_engine_*.py`; full suite 151 passed, 1 skipped, 2 xfail (the bugs below) | — |
+| A06 | **Bug:** held slice jumps ~300 px in one frame at 50.63 s (chew → shock): shock entry 0.1 s drops the IK hold; `lerp_pose` lets `*_reach_w` go negative | 1 | Q01 | NOT_STARTED | xfail `test_engine_scene.py::PropContinuityTest::test_slice_never_teleports`; remove the marker once fixed | — |
+| S04 | **Bug:** `validate()` raises TypeError on a non-numeric `seconds` (timeline.py ~253) instead of reporting it | 2 | Q01 | NOT_STARTED | xfail `test_engine_scene.py::TimelineValidationTest::test_non_numeric_duration_reported` | — |
+| I01 | Director rewrite composing all modules | 8 | A*, S*, C*, U*, R01 | REVIEW_REQUIRED | `shorts/director.py`; `make_short.py --mode` | — |
+| I02 | AGENTS.md / README.md / plan status | 8 | I01 | REVIEW_REQUIRED | written by the docs helper; mentions agent files not written yet | — |
+| REL1 | Freeze commit, run the full suite, preview, QA, production render, validate, deliver | 0 | all | NOT_STARTED | the local renders so far used uncommitted code, so they don't count as a release | — |
+
+## Renders so far (uncommitted working tree, not a release)
+
+| What | Result |
+|---|---|
+| Preview, last_slice | 540×960, 15 fps, 900 frames, 60.0 s, h264 + aac, −13.9 LUFS, TP −1.5 dBTP, faststart, validation OK, 21 s wall clock |
+| Production, last_slice | 1080×1920, 30 fps, 1,800 frames, 60.0 s, h264 yuv420p + aac 48 kHz, −13.9 LUFS, TP −1.5 dBTP, faststart, validation OK, 80 s wall clock |
+
+## Deliverable reports
+
+(Agents paste their reports here, using the template in `AGENT_ARCHITECTURE.md`.)

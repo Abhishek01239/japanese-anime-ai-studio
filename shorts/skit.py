@@ -11,46 +11,74 @@ import json
 import random
 import re
 
-ACTIONS = ["idle", "walk", "run", "take", "drink", "eat", "sweep", "type", "phone", "sleep",
-           "jump", "wave", "point", "shock", "laugh", "cry", "facepalm", "shrug", "dance",
-           "think", "angry", "celebrate", "nod", "shake_head", "talk", "bow", "tremble",
-           "sigh", "fight", "work", "cheer"]
+ACTIONS = ["idle", "walk", "run", "sneak", "tiptoe", "take", "reach", "grab", "hold", "eat",
+           "chew", "open", "drop", "drink", "sweep", "type", "phone", "sleep", "jump", "wave",
+           "point", "shock", "laugh", "cry", "facepalm", "shrug", "dance", "think", "angry",
+           "celebrate", "nod", "shake_head", "talk", "listen", "confused", "bow", "tremble",
+           "sigh", "fight", "work", "cheer", "fall", "recover"]
+# the animation state names are accepted too and mapped onto the actions above
+STATE_WORDS = {"breathing": "idle", "blinking": "idle", "talking": "talk", "listening": "listen",
+               "thinking": "think", "pointing": "point", "walking": "walk", "running": "run",
+               "sneaking": "sneak", "tiptoeing": "tiptoe", "reaching": "reach",
+               "grabbing": "grab", "holding": "hold", "chewing": "chew", "laughing": "laugh",
+               "shocked": "shock", "sad": "sigh", "celebrating": "celebrate",
+               "falling": "fall", "recovering": "recover"}
 EMOTIONS = ["neutral", "happy", "sad", "angry", "scared", "surprised", "tired", "hyper",
             "determined", "curious", "joyful"]
 PROPS = ["none", "mug", "broom", "phone", "book", "roller", "hammer", "laptop", "pizza",
          "apple", "money", "gift"]
-SPOTS = ["left", "center", "right", "offscreen_left", "offscreen_right"]
+WORLD_PROPS = ["table", "chair", "pizza_box", "pizza_slice", "cup", "phone", "laptop",
+               "gift_box", "door", "food", "plate"]
+SPOTS = ["left", "center", "right", "far_left", "far_right", "offscreen_left", "offscreen_right"]
 LOCATIONS = ["coffee shop", "office", "bedroom", "classroom", "kitchen", "street", "park", "gym",
              "living room", "supermarket"]
-CAMERAS = ["wide", "medium", "close", "punch"]
+CAMERAS = ["wide", "establish", "medium", "close", "punch", "reaction", "follow", "pan"]
 EFFECTS = ["none", "speed_lines", "zzz", "sweat", "hearts", "anger", "question", "exclaim",
            "dust", "stars", "boom"]
-SFX = ["none", "boing", "whoosh", "pop", "thud", "slurp", "ding", "footsteps", "crash",
-       "snore", "gasp", "laugh", "sad_trombone", "drumroll", "click"]
+VFX = ["exclaim", "question", "anger", "steam", "sweat", "motion_lines", "speed_lines", "crumbs",
+       "dust", "impact", "stars", "hearts", "zzz", "symbols", "explosion", "flash"]
+SFX = ["none", "whoosh", "pop", "footstep_sneak", "munch", "vine_boom", "record_scratch",
+       "anger_steam", "sad_trombone", "impact", "jump", "fall", "notification", "laughter",
+       "transition", "boing", "thud", "slurp", "ding", "footsteps", "crash", "snore", "gasp",
+       "laugh", "drumroll", "click", "suspense"]
+ACTS = ["hook", "escalation", "twist", "climax", "outro"]
+CAPTION_STYLES = ["pop", "bounce", "shake", "slide", "typewriter", "emphasis", "fade"]
 
 SCHEMA_HINT = f"""Return JSON only, in this shape:
 {{"title": str,                       # YouTube Shorts title, under 60 characters
   "location": one of {LOCATIONS},
-  "characters": [{{"name": str, "look": str}}],   # 1-3 stickmen; look: optional extras
-                                      # from: glasses, tie, cap, bow, long hair, beard, apron
+  "characters": [{{"name": str, "look": str, "home": "left"|"center"|"right"}}],
+                                      # 2-3 stickmen; look: optional extras from:
+                                      # glasses, tie, cap, bow, long hair, beard, apron
+  "props": [{{"id": str, "kind": one of {WORLD_PROPS}, "at": one of {SPOTS[:5]}}}
+            | {{"id": str, "kind": str, "on": prop id}} | {{"id": str, "kind": str, "in": prop id}}],
   "beats": [{{
-      "seconds": number (1-5),
-      "caption": str,                 # big top caption, short ("POV: ...", "After coffee:"), or "";
+      "act": one of {ACTS},
+      "seconds": number (1-6),
+      "caption": str,                 # short top caption ("POV: ...", "5 seconds later"), or "";
+                                      # wrap ONE key word in *asterisks* for emphasis;
                                       # never repeat a "say" line here (it gets a speech bubble)
-      "camera": one of {CAMERAS},     # punch = fast zoom on the joke moment
+      "caption_style": one of {CAPTION_STYLES},
+      "camera": one of {CAMERAS},     # punch/reaction = fast zoom on a reaction
       "focus": character name or "",
-      "effect": one of {EFFECTS},
-      "sfx": one of {SFX},
+      "transition": "smooth" | "cut" | "whip",
+      "vfx": [{{"kind": one of {VFX}, "who": name, "at": seconds into the beat}}],
+      "sfx": [{{"name": one of {SFX[1:]}, "at": seconds into the beat}}],
       "actions": [{{"who": name, "do": one of {ACTIONS},
                     "emotion": one of {EMOTIONS},
-                    "prop": one of {PROPS},
-                    "to": one of {SPOTS},     # only for walk / run
+                    "to": a spot, a prop id or a character (walk / run / sneak / tiptoe only),
+                    "target": prop id (reach / grab / open / eat / drop),
                     "say": str}}]             # optional, at most 8 words
   }}]}}
-6-10 beats, 15-30 seconds in total. Only things that can be drawn appear: the listed
-characters (every person in the story must be one of them; no animals) and the listed
-props. Tell the joke visually: actions, faces, props,
-captions. A surprising twist at the end."""
+A 55-60 second story in five acts, 18-28 beats:
+  hook 0-5 s (instant visual hook, both characters, a strong reaction),
+  escalation 5-35 s (the conflict grows: several visual gags, changing camera),
+  twist 35-48 s (a sneaky secondary action: sneak / tiptoe, someone notices),
+  climax 48-55 s (the punchline: big reaction, punch zoom, impact sound),
+  outro 55-60 s (a quick closing caption; end on the same framing as the start so it loops).
+Interactions are physical: walk "to" the prop first, then "open" a box, "grab" an item,
+"eat" it (bites with crumbs) or "drop" it. Only things that can be drawn appear: the listed
+characters (every person must be one of them; no animals) and the listed props."""
 
 IDEAS = ["before coffee vs after coffee", "monday vs friday at work", "student the night before an exam",
          "trying to wake up for the gym", "expectation vs reality when cooking",
@@ -144,41 +172,101 @@ BUILTIN = [
 ]
 
 
+def _num(v, default, lo, hi):
+    try:
+        return max(lo, min(hi, float(v)))
+    except (TypeError, ValueError):
+        return default
+
+
 def _clean(skit: dict) -> dict:
-    """Fill defaults and drop anything outside the vocabulary."""
+    """Fill defaults and drop anything outside the vocabulary (never raises on bad values)."""
     chars = [c if isinstance(c, dict) else {"name": str(c)} for c in skit.get("characters", [])][:3]
     if not chars:
         chars = [{"name": "Sam"}]
     names = [str(c.get("name") or f"Guy{i}")[:16] for i, c in enumerate(chars)]
+    clean_chars = []
     for c, n in zip(chars, names):
-        c["name"], c["look"] = n, str(c.get("look") or "")
+        cc = {"name": n, "look": str(c.get("look") or "")}
+        if c.get("home") in SPOTS:
+            cc["home"] = c["home"]
+        if c.get("depth") in ("rear", "main", "front"):
+            cc["depth"] = c["depth"]
+        clean_chars.append(cc)
+    props, ids = [], set()
+    for p in skit.get("props") or []:
+        if not isinstance(p, dict) or p.get("kind") not in WORLD_PROPS:
+            continue
+        pid = str(p.get("id") or p["kind"])[:24]
+        if pid in ids:
+            continue
+        ids.add(pid)
+        q = {"id": pid, "kind": p["kind"]}
+        for key in ("on", "in"):
+            if p.get(key):
+                q[key] = str(p[key])
+        q["at"] = p.get("at") if p.get("at") in SPOTS else ("center" if not (q.get("on") or q.get("in")) else "")
+        props.append(q)
+    for q in props:                       # parents must exist
+        for key in ("on", "in"):
+            if q.get(key) and q[key] not in ids:
+                del q[key]
+                q["at"] = q["at"] or "center"
+    places = set(SPOTS) | ids | set(names)
     beats = []
-    for b in skit.get("beats", [])[:14]:
+    for b in skit.get("beats", [])[:40]:
+        if not isinstance(b, dict):
+            continue
         acts = []
         for a in b.get("actions") or []:
+            if not isinstance(a, dict):
+                continue
             who = a.get("who") if a.get("who") in names else names[0]
-            acts.append({"who": who,
-                         "do": a.get("do") if a.get("do") in ACTIONS else "idle",
-                         "emotion": a.get("emotion") if a.get("emotion") in EMOTIONS else "neutral",
-                         "prop": a.get("prop") if a.get("prop") in PROPS else "",
-                         "to": a.get("to") if a.get("to") in SPOTS else "",
-                         "say": str(a.get("say") or "")[:80]})
-        beats.append({"seconds": max(0.8, min(6.0, float(b.get("seconds") or 2.0))),
-                      "caption": str(b.get("caption") or "")[:60],
+            do = STATE_WORDS.get(a.get("do"), a.get("do"))
+            act = {"who": who,
+                   "do": do if do in ACTIONS else "idle",
+                   "emotion": a.get("emotion") if a.get("emotion") in EMOTIONS else "neutral",
+                   "prop": a.get("prop") if a.get("prop") in PROPS else "",
+                   "to": a.get("to") if a.get("to") in places else "",
+                   "say": str(a.get("say") or "")[:80],
+                   "target": a.get("target") if a.get("target") in ids else ""}
+            if a.get("at") is not None:
+                act["at"] = _num(a.get("at"), 0.0, 0.0, 6.0)
+            acts.append(act)
+        sfx = b.get("sfx")
+        if isinstance(sfx, list):
+            sfx = [{"name": x["name"], "at": _num(x.get("at"), 0.0, 0.0, 6.0),
+                    "volume": _num(x.get("volume"), 1.0, 0.05, 2.0)}
+                   for x in sfx if isinstance(x, dict) and x.get("name") in SFX[1:]]
+        else:
+            sfx = sfx if sfx in SFX else "none"
+        vfx = [{"kind": v["kind"], "who": v.get("who") if v.get("who") in names else "",
+                "at": _num(v.get("at"), 0.0, 0.0, 6.0),
+                **({"seconds": _num(v.get("seconds"), 1.0, 0.2, 8.0)} if v.get("seconds") else {})}
+               for v in (b.get("vfx") or []) if isinstance(v, dict) and v.get("kind") in VFX]
+        beats.append({"act": b.get("act") if b.get("act") in ACTS else "",
+                      "seconds": _num(b.get("seconds"), 2.0, 0.4, 8.0),
+                      "caption": str(b.get("caption") or "")[:70],
+                      "caption_style": b.get("caption_style") if b.get("caption_style") in CAPTION_STYLES else "pop",
                       "camera": b.get("camera") if b.get("camera") in CAMERAS else "wide",
                       "focus": b.get("focus") if b.get("focus") in names else "",
+                      "transition": b.get("transition") if b.get("transition") in ("smooth", "cut", "whip") else "smooth",
                       "effect": b.get("effect") if b.get("effect") in EFFECTS else "none",
-                      "sfx": b.get("sfx") if b.get("sfx") in SFX else "none",
-                      "actions": acts})
+                      "vfx": vfx, "sfx": sfx, "actions": acts})
     if not beats:
         raise ValueError("skit has no beats")
     loc = str(skit.get("location") or "street").lower()
+    music = skit.get("music") if isinstance(skit.get("music"), dict) else {}
     return {"title": str(skit.get("title") or "Stickman skit")[:90], "location": loc,
-            "characters": chars, "beats": beats}
+            "characters": clean_chars, "props": props, "music": music, "beats": beats}
 
 
-def builtin_skit(rng: random.Random | None = None) -> dict:
+def builtin_skit(rng: random.Random | None = None, long: bool = True) -> dict:
+    """A built-in story: a 60-second template (default) or a legacy 15-second skit."""
     rng = rng or random.Random()
+    if long:
+        from shorts.stories import TEMPLATES
+        return _clean(json.loads(json.dumps(rng.choice(TEMPLATES))))
     return _clean(json.loads(json.dumps(rng.choice(BUILTIN))))
 
 
@@ -191,8 +279,8 @@ def write_skit(settings, idea: str = "", rng: random.Random | None = None) -> tu
     gen = GroqStoryGenerator(settings.groq_api_key, settings.groq_model,
                              max_retries=settings.max_retries)
     idea = idea or rng.choice(IDEAS)
-    prompt = (f"Write a funny, original stickman comedy skit for a YouTube Short about: {idea}. "
-              f"Relatable everyday humour, clean, for all ages.\n{SCHEMA_HINT}")
+    prompt = (f"Write a funny, original 60-second stickman comedy story for a YouTube Short "
+              f"about: {idea}. Relatable everyday humour, clean, for all ages.\n{SCHEMA_HINT}")
     last = None
     for _ in range(3):
         try:
@@ -209,7 +297,13 @@ def write_skit(settings, idea: str = "", rng: random.Random | None = None) -> tu
             resp.raise_for_status()
             text = resp.json()["choices"][0]["message"]["content"]
             text = re.sub(r"^```(?:json)?|```$", "", text.strip())
-            return _clean(json.loads(text)), "groq"
+            skit = _clean(json.loads(text))
+            from shorts.timeline import validate
+            problems = validate(skit)
+            total = sum(b["seconds"] for b in skit["beats"])
+            if problems or not 35 <= total <= 75:
+                raise ValueError(f"unusable story ({total:.0f}s): {problems[:3]}")
+            return skit, "groq"
         except Exception as e:  # noqa: BLE001 - fall back to a built-in skit
             last = e
     print(f"[shorts] Groq skit failed ({last}); using a built-in skit", flush=True)

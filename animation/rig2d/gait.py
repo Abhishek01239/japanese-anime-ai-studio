@@ -35,6 +35,8 @@ STYLES = {
                        elbow=30, bounce=0.05),
     "sneak": GaitStyle(stride=1.0, period=1.4, duty=0.7, lift=0.2, crouch=0.2, lean=14,
                        arm_swing=10, elbow=80),
+    "tiptoe": GaitStyle(stride=0.7, period=1.1, duty=0.55, lift=0.24, bob=0.04, crouch=0.0,
+                        lean=-2, arm_swing=6, elbow=70),
     "angry": GaitStyle(stride=1.4, period=0.85, lift=0.12, bob=0.03, lean=9, arm_swing=30,
                        elbow=60),
     "run": GaitStyle(stride=2.6, period=0.62, duty=0.36, lift=0.42, bob=0.05, crouch=0.08,
@@ -48,6 +50,8 @@ EMOTION_STYLE = {"tired": "tired", "sad": "tired", "happy": "happy", "excited": 
 
 
 def style_for(action: str, emotion: str = "") -> GaitStyle:
+    if action in ("sneak", "tiptoe"):
+        return STYLES[action]
     if action == "run":
         return STYLES["sprint" if emotion in ("hyper", "scared", "excited") else "run"]
     return STYLES.get(EMOTION_STYLE.get(emotion, "walk"), STYLES["walk"])

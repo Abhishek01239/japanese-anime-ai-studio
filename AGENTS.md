@@ -221,3 +221,117 @@ A skit is JSON (see `SCHEMA_HINT` in `shorts/skit.py` for every allowed value):
 
 The GitHub Actions workflow **Stickman Shorts** (`.github/workflows/shorts.yml`)
 makes three Shorts a day and uploads them as the `stickman-shorts` artifact.
+
+## 60-second production Shorts engine
+
+The stickman pipeline can also make **55–60 s production Shorts**:
+1080×1920, 30 fps, 1,800 frames, H.264 (`-preset medium -crf 20`, yuv420p,
+`+faststart`), AAC audio normalised to −14 LUFS. Each story has five acts:
+
+| act | time | purpose |
+|---|---|---|
+| `hook` | 0–5 s | an instant visual hook and a strong reaction |
+| `escalation` | 5–35 s | the conflict grows, with several gags and camera changes |
+| `twist` | 35–48 s | a sneaky secondary action that someone notices |
+| `climax` | 48–55 s | the punchline: punch zoom, impact sound |
+| `outro` | 55–60 s | ends on the opening framing so the video loops |
+
+### Commands
+
+```bash
+python scripts/render_video.py --mode preview                      # 540x960, 15 fps quick check
+python scripts/render_video.py --mode production                   # 1080x1920, 30 fps, 55-60 s
+python scripts/render_video.py --mode production --template gift_swap --workers 4
+python scripts/render_video.py --mode production --story my_story.json
+python scripts/render_video.py --mode production --idea "monday mornings"   # needs GROQ_API_KEY
+python scripts/render_video.py --mode production --voices          # speak lines with local TTS
+python scripts/validate_video.py output/youtube_short.mp4 --frames 1800 --loudness
+python make_short.py --mode production --template last_slice
+```
+
+`scripts/render_video.py` writes these files to `--out` (default `output/`):
+- `youtube_short.mp4` (rename it with `--name`)
+- `youtube_short.json` (metadata: timeline, sounds, effects, audio stats)
+- `story.json` (the cleaned story)
+- `validation.json` (the ffprobe and loudness report)
+- `render.log`
+
+It exits with code 1 if validation fails. `make_short.py` writes to
+`data/shorts/<key>/`.
+
+Built-in templates are in `shorts/stories.py`: `last_slice` (two friends
+fight over the last slice of pizza) and `gift_swap`. Without a template,
+story file or idea, `last_slice` is used.
+
+### Story schema (production)
+
+The skit schema above still works, and these fields are added. The full
+prompt is `SCHEMA_HINT` in `shorts/skit.py`, and `shorts.skit._clean`
+drops anything outside the vocabulary.
+
+```json
+{"title": "The Last Slice of Pizza #shorts", "location": "kitchen",
+ "music": {"beds": [{"mood": "funny", "start": 0, "end": 35},
+                    {"mood": "suspense", "start": 35, "end": 48}]},
+ "characters": [{"name": "Max", "look": "cap", "home": "left", "depth": "main"},
+                {"name": "Zoe", "look": "long hair", "home": "right"}],
+ "props": [{"id": "table", "kind": "table", "at": "center"},
+           {"id": "box", "kind": "pizza_box", "on": "table"},
+           {"id": "slice", "kind": "pizza_slice", "in": "box"}],
+ "beats": [
+   {"act": "hook", "seconds": 2, "camera": "establish", "transition": "smooth",
+    "caption": "*ONE* slice left...", "caption_style": "pop",
+    "sfx": [{"name": "pop", "at": 0.05}],
+    "vfx": [{"kind": "exclaim", "who": "Max", "at": 0.0, "seconds": 1.0}],
+    "actions": [{"who": "Max", "do": "idle", "emotion": "curious"}]},
+   {"act": "twist", "seconds": 3, "camera": "medium", "focus": "Max",
+    "actions": [{"who": "Max", "do": "grab", "emotion": "joyful", "target": "slice"}]}]}
+```
+
+Field values:
+- **`characters[].home`**: a spot. **`depth`**: `rear`, `main` (the default) or `front`, which picks the draw layer.
+- **`props[]`**: `kind` is one of table, chair, pizza_box, pizza_slice, cup, phone, laptop, gift_box, door, food or plate. Place a prop with `at` (a spot), `on` (another prop) or `in` (another prop; it is hidden until the parent is opened).
+- **`beats[].act`**: hook, escalation, twist, climax or outro.
+- **`caption_style`**: pop, bounce, shake, slide, typewriter, emphasis or fade. Wrap one word in `*asterisks*` to emphasise it.
+- **`camera`**: wide, establish, medium, close, punch, reaction, follow or pan.
+- **`transition`**: smooth, cut or whip.
+- **`sfx`**: a list of `{name, at, volume}`. Names come from `assets/sfx/manifest.json`.
+- **`vfx`**: a list of `{kind, who, at, seconds, anchor}`. Kinds are exclaim, question, anger, steam, sweat, motion_lines, speed_lines, crumbs, dust, impact, stars, hearts, zzz, symbols, explosion and flash. The anchor is head, hand, mouth, feet, screen or world.
+- **`actions[].target`**: the prop id for reach, grab, open, eat or drop.
+- **`to`**: a spot, a prop id or a character, for walk, run, sneak or tiptoe.
+- **`at`**: seconds into the beat before the action starts.
+- **Spots**: left, center, right, far_left, far_right, offscreen_left and offscreen_right.
+
+Interactions are physical, in `shorts/choreo.py`:
+- A character walks into reach first.
+- They reach with arm IK, crouching for things on the floor.
+- The prop is attached to the fist when the hand closes and moves with the wrist.
+- Bites remove pieces and throw crumbs.
+- A drop or a fall while holding something throws the prop on an arc to the floor.
+- Props never teleport.
+
+`shorts.timeline.compile_story` rejects stories with these problems:
+- negative times or invalid durations;
+- overlapping actions for one character;
+- unknown characters, props or places;
+- events outside the video;
+- in production mode, a total outside 55–60 s. Beat lengths are fitted into that window first.
+
+### GitHub Actions
+
+`.github/workflows/generate-video.yml` is run manually (workflow_dispatch)
+with `mode: preview|production`. It renders, validates with ffprobe and
+uploads the MP4, metadata and logs as the artifact
+**`youtube-shorts-video`**. MP4s are never committed.
+
+### Specialist agents
+
+`.claude/agents/` holds one sub-agent per job, which Claude Code can
+delegate to:
+- `story-writer`: the 60 s five-act story JSON
+- `choreographer`: acting, positions and prop interactions
+- `scene-vfx-artist`: sets, props, camera, effects and captions
+- `audio-engineer`: SFX manifest, music and mix and loudness
+- `render-qa`: render, ffprobe validation and frame review
+
+Each agent knows the files it owns and the checks it must pass.

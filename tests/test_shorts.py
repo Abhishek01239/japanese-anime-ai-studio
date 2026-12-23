@@ -17,9 +17,9 @@ def test_clean_fills_defaults_and_drops_unknowns():
                    "beats": [{"seconds": 99, "camera": "drone",
                               "actions": [{"who": "Nobody", "do": "teleport", "emotion": "meh"}]}]})
     b = skit["beats"][0]
-    assert b["seconds"] == 6.0 and b["camera"] == "wide"
+    assert b["seconds"] == 8.0 and b["camera"] == "wide"      # beats are capped at 8 s
     assert b["actions"][0] == {"who": "Bo", "do": "idle", "emotion": "neutral", "prop": "",
-                               "to": "", "say": ""}
+                               "to": "", "say": "", "target": ""}
 
 
 def test_feet_stay_planted_while_walking():

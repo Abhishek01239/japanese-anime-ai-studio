@@ -1,0 +1,288 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "asset_dirs": [
+    "assets/sfx/files",
+    "data/sfx_cache/downloads"
+  ],
+  "cache_dir": "data/sfx_cache",
+  "allowed_licenses": [
+    "CC0-1.0",
+    "public-domain"
+  ],
+  "approved_sources": [],
+  "music": {
+    "funny": {
+      "path": "assets/music/funny.wav",
+      "volume_db": -20,
+      "license": "procedural (generated, no licence needed)"
+    },
+    "suspense": {
+      "path": "assets/music/suspense.wav",
+      "volume_db": -21,
+      "license": "procedural (generated, no licence needed)"
+    }
+  },
+  "events": {
+    "whoosh": {
+      "path": "assets/sfx/files/whoosh.wav",
+      "volume": 0.8,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.5,
+      "fallback": "procedural:whoosh",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Fast air swish for quick moves and camera whips"
+    },
+    "pop": {
+      "path": "assets/sfx/files/pop.wav",
+      "volume": 0.8,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 1.0,
+      "fallback": "procedural:pop",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Bubble pop for pop-ins and captions"
+    },
+    "footstep_sneak": {
+      "path": "assets/sfx/files/footstep_sneak.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:footstep_sneak",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Soft tiptoe steps"
+    },
+    "munch": {
+      "path": "assets/sfx/files/munch.wav",
+      "volume": 0.9,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 1.0,
+      "fallback": "procedural:munch",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Crunchy bite"
+    },
+    "vine_boom": {
+      "path": "assets/sfx/files/vine_boom.wav",
+      "volume": 1.0,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:vine_boom",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Deep dramatic boom for reveals"
+    },
+    "record_scratch": {
+      "path": "assets/sfx/files/record_scratch.wav",
+      "volume": 0.8,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:record_scratch",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Vinyl scratch for 'wait, what?' moments"
+    },
+    "anger_steam": {
+      "path": "assets/sfx/files/anger_steam.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.5,
+      "fallback": "procedural:anger_steam",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Kettle-like hiss for anger"
+    },
+    "sad_trombone": {
+      "path": "assets/sfx/files/sad_trombone.wav",
+      "volume": 0.8,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:sad_trombone",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Wah-wah-wah fail"
+    },
+    "impact": {
+      "path": "assets/sfx/files/impact.wav",
+      "volume": 0.9,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 1.0,
+      "fallback": "procedural:impact",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Punchy hit"
+    },
+    "jump": {
+      "path": "assets/sfx/files/jump.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 1.0,
+      "fallback": "procedural:jump",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Springy boing"
+    },
+    "fall": {
+      "path": "assets/sfx/files/fall.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.5,
+      "fallback": "procedural:fall",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Descending slide whistle"
+    },
+    "notification": {
+      "path": "assets/sfx/files/notification.wav",
+      "volume": 0.6,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:notification",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Two-tone ding (idea / message)"
+    },
+    "laughter": {
+      "path": "assets/sfx/files/laughter.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.5,
+      "fallback": "procedural:laughter",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Short giggle"
+    },
+    "transition": {
+      "path": "assets/sfx/files/transition.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.5,
+      "fallback": "procedural:transition",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "Whoosh with a shimmer for scene changes"
+    },
+    "boing": {
+      "path": "assets/sfx/files/boing.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "event:jump",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "legacy name"
+    },
+    "thud": {
+      "path": "assets/sfx/files/thud.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "event:impact",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "legacy name"
+    },
+    "ding": {
+      "path": "assets/sfx/files/ding.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "event:notification",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "legacy name"
+    },
+    "laugh": {
+      "path": "assets/sfx/files/laugh.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "event:laughter",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "legacy name"
+    },
+    "footsteps": {
+      "path": "assets/sfx/files/footsteps.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:footsteps",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "extra effect"
+    },
+    "slurp": {
+      "path": "assets/sfx/files/slurp.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:slurp",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "extra effect"
+    },
+    "crash": {
+      "path": "assets/sfx/files/crash.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:crash",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "extra effect"
+    },
+    "gasp": {
+      "path": "assets/sfx/files/gasp.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:gasp",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "extra effect"
+    },
+    "drumroll": {
+      "path": "assets/sfx/files/drumroll.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:drumroll",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "extra effect"
+    },
+    "click": {
+      "path": "assets/sfx/files/click.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:click",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "extra effect"
+    },
+    "snore": {
+      "path": "assets/sfx/files/snore.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:snore",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "extra effect"
+    },
+    "suspense": {
+      "path": "assets/sfx/files/suspense.wav",
+      "volume": 0.7,
+      "speed": 1.0,
+      "start_offset": 0.0,
+      "pitch_variation": 0.0,
+      "fallback": "procedural:suspense",
+      "license": "procedural fallback until a CC0 file is added",
+      "description": "extra effect"
+    }
+  }
+}

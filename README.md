@@ -23,6 +23,21 @@ speech bubbles, sound effects and music) as a vertical 1080x1920 Short. A
 20-second Short renders in about 20-40 seconds on a CPU. The **Stickman
 Shorts** workflow makes three a day. See AGENTS.md for the skit format.
 
+**60-second production Shorts.** A five-act story is rendered at
+1080x1920 and 30 fps (1,800 frames), with:
+- arm IK and prop interactions;
+- a timeline-driven camera, comic VFX and animated captions;
+- layered SFX and music mixed to −14 LUFS;
+- parallel frame rendering and ffprobe validation.
+
+```bash
+python scripts/render_video.py --mode preview       # quick 540x960 check
+python scripts/render_video.py --mode production    # final Short in output/
+```
+
+See "60-second production Shorts engine" in AGENTS.md,
+`docs/VIDEO_ENGINE_UPGRADE_PLAN.md` and `assets/sfx/README.md`.
+
 ## Honest capability statement
 
 - **CPU-first.** GitHub `ubuntu-latest` runners have **no GPU**. The

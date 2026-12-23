@@ -12,14 +12,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-python@v5.3.0
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
       - name: Install system tools
         run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng libegl1
       - name: Install Python dependencies
-        run: pip install -r requirements.txt pyyaml
+        run: pip install -r requirements.txt pyyaml pytest
       - name: Compile all modules
         run: python -m compileall -q engine story characters image_generation animation audio video_editor database config tests scripts main.py
       - name: Validate workflow YAML
@@ -31,7 +33,7 @@ jobs:
               print("ok", f)
           PY
       - name: Unit tests
-        run: python -m unittest discover -s tests -v
+        run: python -m pytest -q
       - name: Service status (informational)
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

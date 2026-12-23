@@ -19,6 +19,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from animation.rig2d.ik import blend_angle, two_bone
+
 import skia
 
 from animation.rig2d.design import Design
@@ -140,6 +142,13 @@ class Pose:
     l_foot: tuple | None = None
     r_foot: tuple | None = None
     hip_drop: float = 0.0    # hips lowered from a straight standing leg
+    # arm IK: hand target (x, y) in the character's own units (same space as
+    # `Character.solve`: origin between the hips at standing height, y down)
+    # and how strongly the arm follows it (0 = pure FK angles, 1 = on target)
+    l_reach: tuple | None = None
+    r_reach: tuple | None = None
+    l_reach_w: float = 0.0
+    r_reach_w: float = 0.0
 
     def copy(self, **kw):
         d = dict(self.__dict__)
@@ -155,6 +164,8 @@ def lerp_pose(a: Pose, b: Pose, t: float) -> Pose:
             out[k] = va + (vb - va) * t
         elif isinstance(va, tuple) and isinstance(vb, tuple):
             out[k] = tuple(x + (y - x) * t for x, y in zip(va, vb))
+        elif k.endswith("_reach") and (va is None) != (vb is None):
+            out[k] = va if vb is None else vb       # the weight fades it in or out
         else:
             out[k] = vb if t >= 0.5 else va
     return Pose(**out)
@@ -224,20 +235,25 @@ class Character:
             j[f"{side}_shin_a"] = shin_a
         j["pelvis"] = pelvis
         torso_len = self.torso * p.squash * (1 + 0.012 * p.breath)
-        neck_base = add(pelvis, vec(180 + p.lean, torso_len))
+        neck_base = add(pelvis, vec(180 - p.lean, torso_len))
         j["neck_base"] = neck_base
         j["lean"] = p.lean
         for side, s in (("l", -1), ("r", 1)):
             sh = add(neck_base, rot((s * sh_w + shift, 26 - 3 * p.breath), p.lean))
-            arm_a = s * getattr(p, f"{side}_arm") + p.lean
-            elbow = add(sh, vec(arm_a, self.upper_arm))
+            arm_a = s * getattr(p, f"{side}_arm") - p.lean
             fore_a = arm_a - s * getattr(p, f"{side}_fore")
+            target, w = getattr(p, f"{side}_reach"), getattr(p, f"{side}_reach_w")
+            if target is not None and w > 0:
+                ia, ifore, _, _ = two_bone(sh, target, self.upper_arm, self.forearm, "down")
+                arm_a = blend_angle(arm_a, ia, min(1.0, w))
+                fore_a = blend_angle(fore_a, ifore, min(1.0, w))
+            elbow = add(sh, vec(arm_a, self.upper_arm))
             wrist = add(elbow, vec(fore_a, self.forearm))
             j[f"{side}_shoulder"], j[f"{side}_elbow"], j[f"{side}_wrist"] = sh, elbow, wrist
             j[f"{side}_fore_a"] = fore_a
         head_a = p.lean + p.head
-        neck_top = add(neck_base, vec(180 + p.lean, self.neck))
-        j["head"] = add(neck_top, vec(180 + head_a, self.head_r * 0.9))
+        neck_top = add(neck_base, vec(180 - p.lean, self.neck))
+        j["head"] = add(neck_top, vec(180 - head_a, self.head_r * 0.9))
         j["head_a"] = head_a
         j["far"] = far if tz > 0.15 else 0
         self.joints = j
@@ -440,7 +456,7 @@ class Character:
     def _neck(self, canvas, j, p):
         d = self.design
         nb = j["neck_base"]
-        top = add(nb, vec(180 + j["lean"], self.neck + 30))
+        top = add(nb, vec(180 - j["lean"], self.neck + 30))
         path = poly_path([nb, top], close=False)
         canvas.drawPath(path, stroke(OUTLINE, 46 + OUT_W * 2))
         canvas.drawPath(path, stroke(shade(d.skin, 0.88), 46))
