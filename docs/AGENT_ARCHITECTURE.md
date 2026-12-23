@@ -26,6 +26,20 @@ is on `docs/AGENT_TASK_BOARD.md`.
                      5 Rendering Engineer ──► 7 QA Engineer ──► orchestrator sign-off
 ```
 
+## Two teams, one set of roles
+
+| | Claude Code agents | Workflow agents |
+|---|---|---|
+| Where | `.claude/agents/*.md`, used by Claude Code on this repo | `agents/` (Python), run by `scripts/run_agents.py` in GitHub Actions |
+| Job | change and improve the code | make each video and check it |
+| Cost | the person's Claude Code plan | free: Python plus the free Groq API (optional) |
+| Link | write the briefs | load the same briefs as LLM system prompts |
+
+Workflow pipeline: story writer → story critic (revise loop) → integration →
+animation ∥ scene & camera ∥ audio checks → rendering → QA → orchestrator.
+`agents/`, `scripts/run_agents.py` and `tests/test_workflow_agents.py` are
+owned by the orchestrator (0).
+
 ## Ownership
 
 Each file has exactly one owner. Other agents may read it, code against its

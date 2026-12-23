@@ -59,6 +59,7 @@ Contract version: SHARED_INTERFACES 1.1. Development branch: `claude/optimistic-
 | S04 | **Bug:** `validate()` raises TypeError on a non-numeric `seconds` (timeline.py ~253) instead of reporting it | 2 | Q01 | NOT_STARTED | xfail `test_engine_scene.py::TimelineValidationTest::test_non_numeric_duration_reported` | — |
 | I01 | Director rewrite composing all modules | 8 | A*, S*, C*, U*, R01 | REVIEW_REQUIRED | `shorts/director.py`; `make_short.py --mode` | df1759e |
 | I02 | AGENTS.md / README.md / plan status | 8 | I01 | REVIEW_REQUIRED | written by the docs helper; mentions agent files not written yet | df1759e |
+| W01 | Free workflow agent team: Groq writer + critic loop, parallel motion/scene/audio checks, render, QA, board on the job summary; wired into `generate-video.yml` and `shorts.yml` | 0 | all | TESTING | `agents/`, `scripts/run_agents.py`, `tests/test_workflow_agents.py` (7 pass, Groq stubbed); local preview runs OK (last_slice 900 frames −13.9 LUFS; fallback gift_swap 885 frames −14.0 LUFS). **Real Groq calls and the GitHub run not yet tried** | — |
 | REL1 | Freeze commit, run the full suite, preview, QA, production render, validate, deliver | 0 | all | NOT_STARTED | the local renders so far used uncommitted code, so they don't count as a release | — |
 
 ## Renders so far (uncommitted working tree, not a release)

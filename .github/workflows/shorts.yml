@@ -52,16 +52,25 @@ jobs:
           # passed through env, never pasted into the script: idea text is untrusted input
           SHORT_IDEA: ${{ inputs.idea }}
           SHORT_COUNT: ${{ inputs.count || '3' }}
-        run: python make_short.py --mode production --idea "$SHORT_IDEA" --count "$SHORT_COUNT"
+        # the free agent team: Groq writer + critic, motion/scene/audio checks, render, QA
+        run: |
+          case "$SHORT_COUNT" in ''|*[!0-9]*) echo "::error::count must be a number"; exit 1;; esac
+          fail=0
+          for i in $(seq 1 "$SHORT_COUNT"); do
+            python scripts/run_agents.py --mode production --idea "$SHORT_IDEA" --voices \
+              --out "output/short_$i" --seed "$i" || fail=1
+          done
+          exit $fail
       - name: Upload Shorts
         if: always()
         uses: actions/upload-artifact@v4.4.3
         with:
           name: stickman-shorts
           path: |
-            data/shorts/*/*.mp4
-            data/shorts/*/skit.json
-            data/shorts/*/info.json
-            data/shorts/*/*.json
+            output/short_*/youtube_short.mp4
+            output/short_*/story.json
+            output/short_*/validation.json
+            output/short_*/agent_board.md
+            output/short_*/contact_sheet.png
           retention-days: 14
           if-no-files-found: ignore

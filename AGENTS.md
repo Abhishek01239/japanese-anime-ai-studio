@@ -320,18 +320,37 @@ Interactions are physical, in `shorts/choreo.py`:
 ### GitHub Actions
 
 `.github/workflows/generate-video.yml` is run manually (workflow_dispatch)
-with `mode: preview|production`. It renders, validates with ffprobe and
-uploads the MP4, metadata and logs as the artifact
-**`youtube-shorts-video`**. MP4s are never committed.
+with `mode: preview|production` and `template: last_slice|gift_swap|groq`.
+It runs the agent team below, validates with ffprobe and uploads the MP4,
+story, validation report, agent board and contact sheet as the artifact
+**`youtube-shorts-video`**. `shorts.yml` runs the same team every day
+(with voices). MP4s are never committed.
 
-### Specialist agents
+### The agent team (free, inside the workflow)
 
-`.claude/agents/` holds one sub-agent per job, which Claude Code can
-delegate to:
-- `story-writer`: the 60 s five-act story JSON
-- `choreographer`: acting, positions and prop interactions
-- `scene-vfx-artist`: sets, props, camera, effects and captions
-- `audio-engineer`: SFX manifest, music and mix and loudness
-- `render-qa`: render, ffprobe validation and frame review
+`python scripts/run_agents.py` runs the team in `agents/team.py`. Everything
+is free: the agents are Python, and the two creative ones use the free Groq
+API when `GROQ_API_KEY` is set (otherwise a built-in story is used).
 
-Each agent knows the files it owns and the checks it must pass.
+| Agent | Job in the workflow |
+|---|---|
+| 2 Story writer | Groq drafts a 60 s five-act story (or loads a template or your JSON) |
+| 2 Story critic | validates it; with Groq, reviews comedy, animatability and prop continuity and sends it back for up to 2 revisions |
+| 8 Integration | compiles timeline, choreography and camera |
+| 1 Animation · 3 Scene & camera · 4 Audio | check the compiled scene **in parallel**: no joint jumps or teleporting props, nobody frozen; focus character in frame, captions readable; every sound resolves |
+| 5 Rendering | parallel render, mix, mux |
+| 7 QA | ffprobe validation, loudness, contact sheet |
+| 0 Orchestrator | final acceptance; writes `agent_board.md` (also shown on the run's summary page) |
+
+Problems an agent finds mark it `BLOCKED` on the board but the video is still
+made; `--strict` fails the run instead. A video that fails ffprobe validation
+always fails the run.
+
+### Claude Code agents (for changing the code)
+
+`.claude/agents/` holds the engineering agents that Claude Code uses when
+someone works on this repo: `master-orchestrator` (Agent 0) and
+`animation-engineer` (Agent 1) so far; agents 2–8 are added as their briefs
+are written. The workflow agents load these briefs as their LLM system
+prompts, so both teams follow the same rules. Ownership and contracts:
+`docs/AGENT_ARCHITECTURE.md`, `docs/SHARED_INTERFACES.md`.

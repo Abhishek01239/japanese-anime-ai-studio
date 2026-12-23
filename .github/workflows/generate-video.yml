@@ -9,7 +9,7 @@ on:
         options: [production, preview]
         default: production
       template:
-        description: "Story: a built-in 60 s template, or groq (needs the GROQ_API_KEY secret)"
+        description: "Story: a built-in 60 s template, or groq = free Groq writer + critic agents (GROQ_API_KEY secret)"
         type: choice
         options: [last_slice, gift_swap, groq]
         default: last_slice
@@ -81,16 +81,16 @@ jobs:
         timeout-minutes: 10
         run: python -m pytest -q tests/test_engine_animation.py tests/test_engine_scene.py
 
-      - name: Render video
+      - name: Run the agent team (write, review, check, render, QA)
         timeout-minutes: 60
         env:
           GROQ_API_KEY: ${{ inputs.template == 'groq' && secrets.GROQ_API_KEY || '' }}
         run: |
           mkdir -p output
           if [ "$TEMPLATE" = "groq" ]; then
-            python scripts/render_video.py --mode "$MODE" --idea "$IDEA" --out output --name youtube_short
+            python scripts/run_agents.py --mode "$MODE" --idea "$IDEA" --out output
           else
-            python scripts/render_video.py --mode "$MODE" --template "$TEMPLATE" --out output --name youtube_short
+            python scripts/run_agents.py --mode "$MODE" --template "$TEMPLATE" --out output
           fi
 
       - name: Validate video
@@ -105,6 +105,9 @@ jobs:
             output/youtube_short.json
             output/story.json
             output/validation.json
+            output/agent_board.md
+            output/agent_board.json
+            output/contact_sheet.png
             output/render.log
           retention-days: 14
           if-no-files-found: error
@@ -118,5 +121,7 @@ jobs:
             output/render.log
             output/validation.json
             output/story.json
+            output/agent_board.md
+            output/agent_board.json
           retention-days: 14
           if-no-files-found: ignore

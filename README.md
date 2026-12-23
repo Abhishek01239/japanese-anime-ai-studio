@@ -38,6 +38,21 @@ python scripts/render_video.py --mode production    # final Short in output/
 See "60-second production Shorts engine" in AGENTS.md,
 `docs/VIDEO_ENGINE_UPGRADE_PLAN.md` and `assets/sfx/README.md`.
 
+## Free agent team in the workflow
+
+Every video is made by a team of agents inside GitHub Actions, at no cost:
+a Groq story writer and story critic (free API, optional), then animation,
+scene and audio checkers working in parallel, the renderer, QA, and an
+orchestrator that posts the agent board on the run's summary page. Run it
+from the Actions tab (**Generate YouTube Short**, template `groq` for a new
+story) or locally:
+
+```bash
+python scripts/run_agents.py --mode preview --template last_slice
+```
+
+Details: AGENTS.md › "The agent team".
+
 ## Honest capability statement
 
 - **CPU-first.** GitHub `ubuntu-latest` runners have **no GPU**. The
