@@ -167,6 +167,8 @@ class StickFigure(Character):
                 font = skia.Font(skia.Typeface("DejaVu Sans", skia.FontStyle.Bold()), 22)
                 canvas.drawString(label, -font.measureText(label) / 2, -22, font, fill(INK))
         elif kind in ("broom", "roller", "hammer"):
+            if kind == "broom" and math.cos(math.radians(angle)) < 0:
+                angle += 180                      # arm raised: the broom still hangs head-down
             canvas.rotate(angle)
             length = {"broom": 330, "roller": 200, "hammer": 150}[kind]
             canvas.drawLine(0, -length * 0.35, 0, length * 0.65,

@@ -1,10 +1,11 @@
-"""Soft cartoon backgrounds for stickman Shorts, drawn in code.
+"""2D cartoon backgrounds for stickman Shorts, drawn in code.
 
 One set per location (coffee shop, office, bedroom, classroom, kitchen,
-living room, supermarket, gym, street, park). Rooms share a wall / floor
-base and differ in their furniture. The finished set is slightly blurred so
-the crisp ink stickmen stand out, like the soft painted backgrounds of
-stickman channels. Colours vary per seed so repeated locations differ.
+living room, supermarket, gym, street, park). Every shape is drawn like a
+TV-cartoon background: a flat colour, a hard-edged cel shadow on the side
+away from the light (top left) and a coloured outline (a darker shade of
+its own colour, so the black-ink stickmen still stand out in front).
+Colours vary per seed so repeated locations differ.
 """
 from __future__ import annotations
 
@@ -36,27 +37,128 @@ def dark(c, k=0.8):
     return tuple(x * k for x in c)
 
 
+def line_color(c):
+    """Outline colour for a fill: same hue, much darker, a bit more saturated."""
+    h, l, sat = colorsys.rgb_to_hls(*[x / 255 for x in c[:3]])
+    r, g, b = colorsys.hls_to_rgb(h, max(0.08, l * 0.42), min(1.0, sat * 1.15 + 0.05))
+    return (r * 255, g * 255, b * 255)
+
+
+class CelCanvas:
+    """Wraps a skia canvas: solid fills come out as cel-shaded, outlined shapes.
+
+    Translucent paints, gradients, strokes and text pass straight through."""
+
+    def __init__(self, c: skia.Canvas, w: int, h: int, floor: float | None = None):
+        self._c, self._w, self._h = c, w, h
+        self.floor = floor
+        self.cel = True
+
+    def __getattr__(self, name):
+        return getattr(self._c, name)
+
+    def _shape(self, path: skia.Path, paint: skia.Paint):
+        col = paint.getColor()
+        if (not self.cel or paint.getShader() is not None or paint.getStyle() != skia.Paint.kFill_Style
+                or skia.ColorGetA(col) < 255):
+            self._c.drawPath(path, paint)
+            return
+        rgb = (skia.ColorGetR(col), skia.ColorGetG(col), skia.ColorGetB(col))
+        b = path.computeTightBounds()
+        size = min(b.width(), b.height())
+        huge = b.width() > self._w * 0.8 and b.height() > self._h * 0.15   # wall / floor
+        if (self.floor and not huge and b.width() > 12
+                and abs(b.bottom() - self.floor) < 4):          # sits on the floor: contact shadow
+            self._c.drawOval(skia.Rect(b.left() - 14, self.floor - 8, b.right() + 14, self.floor + 26),
+                             P((40, 20, 10), 45))
+        self._c.drawPath(path, paint)
+        if size > 10 and not huge:
+            sh = max(4.0, min(36.0, size * 0.14))
+            moved = skia.Path(path)
+            moved.offset(-sh, -sh)
+            band = skia.Op(path, moved, skia.PathOp.kDifference_PathOp)
+            if band is not None:
+                self._c.drawPath(band, P(dark(rgb, 0.84)))
+            if size > 60:                      # small glint on the lit edge
+                moved2 = skia.Path(path)
+                moved2.offset(sh * 0.45, sh * 0.45)
+                glint = skia.Op(path, moved2, skia.PathOp.kDifference_PathOp)
+                if glint is not None:
+                    self._c.drawPath(glint, P(tuple(min(255, x * 1.1 + 12) for x in rgb)))
+        if not huge:
+            lw = 3.5 if size < 30 else 5.5
+            self._c.drawPath(path, S(line_color(rgb), lw))
+
+    def drawRect(self, r, paint):
+        self._shape(skia.Path.Rect(r), paint)
+
+    def drawRoundRect(self, r, rx, ry, paint):
+        p = skia.Path()
+        p.addRRect(skia.RRect.MakeRectXY(r, rx, ry))
+        self._shape(p, paint)
+
+    def drawCircle(self, x, y, r, paint):
+        p = skia.Path()
+        p.addCircle(x, y, r)
+        self._shape(p, paint)
+
+    def drawOval(self, r, paint):
+        p = skia.Path()
+        p.addOval(r)
+        self._shape(p, paint)
+
+    def drawPath(self, path, paint):
+        self._shape(path, paint)
+
+
 class SetPainter:
     def __init__(self, c: skia.Canvas, w: int, h: int, rng: random.Random):
-        self.c, self.w, self.h, self.rng = c, w, h, rng
         self.floor = h * FLOOR_LINE
+        self.c, self.w, self.h, self.rng = CelCanvas(c, w, h, self.floor), w, h, rng
 
     # -- shared pieces -----------------------------------------------------------
     def room(self, wall, floor, tiles=True):
         c, w, h, f = self.c, self.w, self.h, self.floor
-        g = skia.GradientShader.MakeLinear([(0, 0), (0, f)],
-                                           [skia.Color(*map(int, wall)),
-                                            skia.Color(*map(int, dark(wall, 0.93)))])
-        c.drawRect(skia.Rect(0, 0, w, f), skia.Paint(Shader=g))
-        c.drawRect(skia.Rect(0, f - 24, w, f), P(dark(wall, 0.8)))              # skirting
+        c.drawRect(skia.Rect(0, 0, w, f), P(wall))
+        pattern = self.rng.choice(["stripes", "dots", "panels", "plain"])
+        mark = dark(wall, 0.94)
+        if pattern == "stripes":
+            for x in range(0, int(w), 120):
+                c.drawRect(skia.Rect(x, 0, x + 50, f), P(mark))
+        elif pattern == "dots":
+            for yy in range(60, int(f * 0.55), 110):
+                for x in range(40 + (yy // 110 % 2) * 60, int(w), 120):
+                    c.drawCircle(x, yy, 9, P(mark, 254))
+        elif pattern == "panels":                     # wainscot on the lower wall
+            c.drawRect(skia.Rect(0, f * 0.62, w, f), P(dark(wall, 0.9), 254))
+            c.drawLine(0, f * 0.62, w, f * 0.62, S(line_color(wall), 6))
+            for x in range(60, int(w), 260):
+                c.drawRoundRect(skia.Rect(x, f * 0.67, x + 190, f - 50), 8, 8,
+                                S(dark(wall, 0.78), 4))
+        # crown molding and ceiling shadow
+        c.drawRect(skia.Rect(0, 0, w, 26), P(dark(wall, 0.8), 254))
+        c.drawLine(0, 26, w, 26, S(line_color(wall), 5))
+        c.drawRect(skia.Rect(0, f - 34, w, f), P(tuple(min(255, x * 1.08) for x in wall), 254))
+        c.drawLine(0, f - 34, w, f - 34, S(line_color(wall), 5))      # skirting board
         c.drawRect(skia.Rect(0, f, w, h), P(floor))
+        c.drawRect(skia.Rect(0, f, w, f + 30), P(dark(floor, 0.85), 254))  # shade under the wall
+        c.drawLine(0, f, w, f, S(line_color(floor), 6))
+        lc = S(dark(floor, 0.82), 4)
         if tiles:
             for k in range(-4, 16):
                 x = k * 160
-                c.drawLine(x, f, x + (x - w / 2) * 0.9, h, S(dark(floor, 0.9), 3))
+                c.drawLine(x, f, x + (x - w / 2) * 0.9, h, lc)
             for k in range(1, 5):
                 y = f + (h - f) * (k / 5) ** 1.4
-                c.drawLine(0, y, w, y, S(dark(floor, 0.92), 3))
+                c.drawLine(0, y, w, y, lc)
+        else:                                       # wooden planks
+            for k in range(1, 6):
+                y = f + (h - f) * (k / 6) ** 1.3
+                c.drawLine(0, y, w, y, lc)
+                off = (k * 173) % 300
+                for x in range(off, int(w), 420):
+                    y0 = f + (h - f) * ((k - 1) / 6) ** 1.3
+                    c.drawLine(x, y0, x, y, lc)
 
     def window(self, x, y, ww, wh, night=False):
         c = self.c
@@ -65,10 +167,42 @@ class SetPainter:
         sky = (60, 70, 120) if night else (175, 215, 240)
         c.drawRect(skia.Rect(x + 16, y + 16, x + ww - 16, y + wh - 16), P(sky))
         if not night:
-            c.drawCircle(x + ww * 0.3, y + wh * 0.4, wh * 0.12, P((255, 255, 255), 200))
-            c.drawCircle(x + ww * 0.4, y + wh * 0.42, wh * 0.1, P((255, 255, 255), 200))
-        c.drawRect(skia.Rect(x + ww / 2 - 6, y, x + ww / 2 + 6, y + wh), P(frame))
-        c.drawRect(skia.Rect(x, y + wh / 2 - 6, x + ww, y + wh / 2 + 6), P(frame))
+            c.save()
+            c.clipRect(skia.Rect(x + 16, y + 16, x + ww - 16, y + wh - 16))
+            self.cloud(x + ww * 0.32, y + wh * 0.36, wh * 0.1)
+            c.restore()
+        glass = skia.Path()                        # two diagonal shine stripes
+        for k, (a, b) in enumerate(((0.15, 0.3), (0.38, 0.45))):
+            glass.moveTo(x + ww * a, y + wh - 16)
+            glass.lineTo(x + ww * b, y + wh - 16)
+            glass.lineTo(x + ww * (b + 0.35), y + 16)
+            glass.lineTo(x + ww * (a + 0.35), y + 16)
+            glass.close()
+        c.save()
+        c.clipRect(skia.Rect(x + 16, y + 16, x + ww - 16, y + wh - 16))
+        c.drawPath(glass, P((255, 255, 255), 90))
+        c.restore()
+        c.drawRect(skia.Rect(x + ww / 2 - 8, y, x + ww / 2 + 8, y + wh), P(frame))
+        c.drawRect(skia.Rect(x, y + wh / 2 - 8, x + ww, y + wh / 2 + 8), P(frame))
+        c.drawRect(skia.Rect(x - 20, y + wh, x + ww + 20, y + wh + 22), P(dark(frame, 0.95)))  # sill
+        if not night:                                  # hard-edged patch of sunlight on the floor
+            f, d = self.floor, (self.h - self.floor)
+            pool = skia.Path()
+            pool.moveTo(x + 10, f + d * 0.08)
+            pool.lineTo(x + ww - 10, f + d * 0.08)
+            pool.lineTo(x + ww + ww * 0.5, f + d * 0.75)
+            pool.lineTo(x + ww * 0.5, f + d * 0.75)
+            pool.close()
+            c.drawPath(pool, P((255, 250, 225), 60))
+
+    def cloud(self, x, y, r):
+        p = skia.Path()
+        for dx, dy, k in ((-1.2, 0.3, 0.8), (0, 0, 1.0), (1.1, 0.25, 0.85), (0.4, 0.45, 0.8),
+                          (-0.5, 0.5, 0.75)):
+            q = skia.Path()
+            q.addCircle(x + dx * r, y + dy * r, k * r)
+            p = skia.Op(p, q, skia.PathOp.kUnion_PathOp) or p
+        self.c.drawPath(p, P((255, 255, 255)))
 
     def lamps(self, n=3, color=(200, 100, 70)):
         for k in range(n):
@@ -165,8 +299,13 @@ class SetPainter:
         self.room(tint(rng, (206, 214, 236), 0.1), (200, 170, 140), tiles=False)
         self.window(w * 0.55, f * 0.2, w * 0.3, f * 0.35)
         c = self.c
-        c.drawRoundRect(skia.Rect(w * 0.04, f * 0.62, w * 0.46, f * 0.86), 30, 30,
-                        P(tint(rng, (120, 140, 200), 0.15)))                 # bed
+        c.drawRect(skia.Rect(w * 0.06, f * 0.8, w * 0.46, f * 0.92), P((150, 110, 80)))  # bed frame
+        c.drawRect(skia.Rect(w * 0.42, f * 0.92, w * 0.45, f), P((130, 95, 70)))
+        c.drawRect(skia.Rect(w * 0.12, f * 0.92, w * 0.15, f), P((130, 95, 70)))
+        blanket = tint(rng, (120, 140, 200), 0.15)
+        c.drawRoundRect(skia.Rect(w * 0.04, f * 0.62, w * 0.47, f * 0.86), 30, 30, P(blanket))
+        c.drawRoundRect(skia.Rect(w * 0.2, f * 0.62, w * 0.47, f * 0.69), 18, 18,
+                        P(tuple(min(255, x * 1.15) for x in blanket)))
         c.drawRoundRect(skia.Rect(w * 0.04, f * 0.5, w * 0.1, f), 12, 12, P((150, 110, 80)))
         c.drawRoundRect(skia.Rect(w * 0.1, f * 0.58, w * 0.22, f * 0.66), 20, 20, P((250, 250, 250)))
         c.drawRect(skia.Rect(w * 0.6, f * 0.68, w * 0.86, f * 0.71), P((150, 115, 85)))   # desk
@@ -211,7 +350,15 @@ class SetPainter:
         c = self.c
         sofa = tint(rng, (180, 90, 80), 0.2)
         c.drawRoundRect(skia.Rect(w * 0.08, f * 0.6, w * 0.55, f * 0.78), 40, 40, P(dark(sofa, 0.9)))
+        for lx in (w * 0.09, w * 0.52):
+            c.drawRect(skia.Rect(lx, f * 0.88, lx + 26, f), P((90, 60, 45)))
         c.drawRoundRect(skia.Rect(w * 0.06, f * 0.7, w * 0.57, f * 0.9), 30, 30, P(sofa))
+        for ax in (w * 0.03, w * 0.53):                                       # arm rests
+            c.drawRoundRect(skia.Rect(ax, f * 0.64, ax + w * 0.07, f * 0.9), 26, 26, P(dark(sofa, 0.95)))
+        for k in range(2):                                                    # cushions
+            cx0 = w * (0.11 + 0.215 * k)
+            c.drawRoundRect(skia.Rect(cx0, f * 0.68, cx0 + w * 0.2, f * 0.77), 22, 22,
+                            P(tuple(min(255, x * 1.1) for x in sofa)))
         c.drawRoundRect(skia.Rect(w * 0.65, f * 0.45, w * 0.95, f * 0.66), 10, 10, P((40, 40, 46)))
         c.drawRect(skia.Rect(w * 0.67, f * 0.47, w * 0.93, f * 0.64), P((80, 110, 150)))
         c.drawRect(skia.Rect(w * 0.66, f * 0.75, w * 0.94, f), P((150, 110, 80)))
@@ -243,11 +390,20 @@ class SetPainter:
             c.drawRect(skia.Rect(x + 60, f * 0.68, x + 80, f * 0.74), P((40, 40, 46)))
         c.drawRect(skia.Rect(w * 0.05, f * 0.75, w * 0.95, f * 0.77), P((150, 150, 160)))
 
+    def sky(self, col):
+        w, f = self.w, self.floor
+        bands = 4                                   # flat colour bands, lighter near the ground
+        for k in range(bands):
+            y0, y1 = f * k / bands, f * (k + 1) / bands
+            c = tuple(min(255, x + (255 - x) * 0.13 * k) for x in col)
+            self.c.drawRect(skia.Rect(0, y0, w, y1 + 1), P(c, 254))
+        for k in range(4):
+            self.cloud(self.rng.uniform(0.05, 0.95) * w, self.rng.uniform(0.08, 0.35) * f,
+                       self.rng.uniform(45, 75))
+
     def street(self, night=False):
         rng, w, h, f = self.rng, self.w, self.h, self.floor
-        sky = skia.GradientShader.MakeLinear([(0, 0), (0, f)],
-                                             [skia.Color(150, 200, 240), skia.Color(220, 236, 246)])
-        self.c.drawRect(skia.Rect(0, 0, w, f), skia.Paint(Shader=sky))
+        self.sky((150, 205, 240))
         x = -40
         while x < w:
             bw, bh = rng.uniform(200, 340), rng.uniform(0.35, 0.65) * f
@@ -262,22 +418,52 @@ class SetPainter:
         for k in range(8):
             self.c.drawRect(skia.Rect(k * 260, f + 220, k * 260 + 140, f + 240), P((240, 240, 240)))
 
+    def bush(self, x, y, r, col):
+        p = skia.Path()
+        for dx, dy, k in ((-0.9, 0.2, 0.7), (0, -0.25, 1.0), (0.9, 0.15, 0.75), (-0.4, 0.5, 0.7),
+                          (0.45, 0.5, 0.7), (0.1, -0.9, 0.6)):
+            q = skia.Path()
+            q.addCircle(x + dx * r, y + dy * r, k * r)
+            p = skia.Op(p, q, skia.PathOp.kUnion_PathOp) or p
+        self.c.drawPath(p, P(col))
+
     def park(self):
         rng, w, h, f = self.rng, self.w, self.h, self.floor
-        sky = skia.GradientShader.MakeLinear([(0, 0), (0, f)],
-                                             [skia.Color(140, 200, 245), skia.Color(215, 238, 250)])
-        self.c.drawRect(skia.Rect(0, 0, w, f), skia.Paint(Shader=sky))
-        self.c.drawCircle(w * 0.8, f * 0.15, 90, P((255, 225, 120)))
+        self.sky((140, 205, 245))
+        self.c.drawCircle(w * 0.82, f * 0.14, 80, P((255, 222, 110)))
+        for k in range(4):                                   # far hills, then near hills
+            self.c.drawOval(skia.Rect(-300 + k * 650, f * 0.55, 500 + k * 650, f * 1.3),
+                            P(tint(rng, (150, 200, 140), 0.03)))
         for k in range(3):
-            self.c.drawOval(skia.Rect(-200 + k * 700, f * 0.7, 700 + k * 700, f * 1.2),
-                            P(tint(rng, (130, 190, 120), 0.04)))
-        self.c.drawRect(skia.Rect(0, f, w, h), P((120, 185, 110)))
-        for k in range(4):
+            self.c.drawOval(skia.Rect(-200 + k * 800, f * 0.72, 800 + k * 800, f * 1.25),
+                            P(tint(rng, (115, 180, 105), 0.03)))
+        self.c.drawRect(skia.Rect(0, f, w, h), P((120, 185, 105)))
+        path = skia.Path()                                   # winding footpath
+        path.moveTo(w * 0.45, f)
+        path.cubicTo(w * 0.3, f + (h - f) * 0.4, w * 0.75, f + (h - f) * 0.6, w * 0.55, h)
+        path.lineTo(w * 0.85, h)
+        path.cubicTo(w * 1.0, f + (h - f) * 0.6, w * 0.5, f + (h - f) * 0.4, w * 0.6, f)
+        path.close()
+        self.c.drawPath(path, P((225, 205, 160)))
+        for k in range(4):                                   # trees
             x = w * (0.1 + 0.27 * k) + rng.uniform(-40, 40)
-            self.c.drawRect(skia.Rect(x - 18, f * 0.55, x + 18, f), P((120, 85, 60)))
-            self.c.drawCircle(x, f * 0.48, 150, P(tint(rng, (80, 150, 85), 0.05)))
-        self.c.drawRect(skia.Rect(w * 0.55, f * 0.86, w * 0.85, f * 0.9), P((160, 110, 70)))   # bench
-        self.c.drawRect(skia.Rect(w * 0.55, f * 0.78, w * 0.85, f * 0.81), P((160, 110, 70)))
+            self.c.drawRect(skia.Rect(x - 34, f * 0.62, x + 34, f), P((125, 88, 60)))
+            self.bush(x, f * 0.52, 150, tint(rng, (80, 150, 85), 0.05))
+        for k in range(5):                                   # bushes along the back
+            self.bush(w * (0.05 + 0.22 * k) + rng.uniform(-30, 30), f - 40, 55,
+                      tint(rng, (95, 165, 95), 0.05))
+        for k in range(30):                                  # flowers
+            fx, fy = rng.uniform(0, w), rng.uniform(f + 20, h - 20)
+            self.c.drawCircle(fx, fy, 9, P(rng.choice([(250, 240, 120), (250, 150, 170),
+                                                        (255, 255, 255)])))
+        wood = (165, 112, 70)                                # bench with legs
+        bx0, bx1 = w * 0.62, w * 0.86
+        for lx in (bx0 + 20, bx1 - 40):
+            self.c.drawRect(skia.Rect(lx, f * 0.86, lx + 20, f), P(dark(wood, 0.8)))
+        self.c.drawRect(skia.Rect(bx0, f * 0.84, bx1, f * 0.88), P(wood))
+        self.c.drawRect(skia.Rect(bx0, f * 0.74, bx1, f * 0.78), P(wood))
+        self.c.drawRect(skia.Rect(bx0 + 30, f * 0.78, bx0 + 44, f * 0.84), P(dark(wood, 0.8)))
+        self.c.drawRect(skia.Rect(bx1 - 44, f * 0.78, bx1 - 30, f * 0.84), P(dark(wood, 0.8)))
 
 
 LOCATION_KEYS = [("coffee", "coffee_shop"), ("cafe", "coffee_shop"), ("office", "office"),
@@ -289,7 +475,7 @@ LOCATION_KEYS = [("coffee", "coffee_shop"), ("cafe", "coffee_shop"), ("office", 
                  ("park", "park"), ("garden", "park"), ("outside", "park")]
 
 
-def paint_set(location: str, w: int, h: int, seed: int = 0, blur: float = 3.0) -> skia.Image:
+def paint_set(location: str, w: int, h: int, seed: int = 0, blur: float = 0.0) -> skia.Image:
     key = next((v for k, v in LOCATION_KEYS if k in location.lower()), "living_room")
     surf = skia.Surface(w, h)
     painter = SetPainter(surf.getCanvas(), w, h, random.Random(seed))
