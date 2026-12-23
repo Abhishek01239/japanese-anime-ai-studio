@@ -37,6 +37,9 @@ EFFECTS = ["none", "speed_lines", "zzz", "sweat", "hearts", "anger", "question",
            "dust", "stars", "boom"]
 VFX = ["exclaim", "question", "anger", "steam", "sweat", "motion_lines", "speed_lines", "crumbs",
        "dust", "impact", "stars", "hearts", "zzz", "symbols", "explosion", "flash"]
+VFX_ANCHORS = ["head", "hand", "mouth", "feet", "body", "screen", "world"]
+VFX_LAYERS = ["front", "behind", "screen"]
+VFX_NUMS = {"scale": (1.0, 0.2, 4.0), "rotation": (0.0, -180.0, 180.0), "opacity": (1.0, 0.0, 1.0)}
 SFX = ["none", "whoosh", "pop", "footstep_sneak", "munch", "vine_boom", "record_scratch",
        "anger_steam", "sad_trombone", "impact", "jump", "fall", "notification", "laughter",
        "transition", "boing", "thud", "slurp", "ding", "footsteps", "crash", "snore", "gasp",
@@ -255,7 +258,11 @@ def _clean(skit: dict) -> dict:
         vfx = [{"kind": v["kind"], "who": v.get("who") if v.get("who") in names else "",
                 "at": _num(v.get("at"), 0.0, 0.0, 6.0),
                 **({"seconds": _num(v.get("seconds"), 1.0, 0.2, 8.0)} if v.get("seconds") else {}),
-                **({"on": "punchline"} if v.get("on") == "punchline" else {})}
+                **({"on": "punchline"} if v.get("on") == "punchline" else {}),
+                **({"anchor": v["anchor"]} if v.get("anchor") in VFX_ANCHORS else {}),
+                **({"layer": v["layer"]} if v.get("layer") in VFX_LAYERS else {}),
+                **{k: _num(v.get(k), d, lo, hi) for k, (d, lo, hi) in VFX_NUMS.items()
+                   if v.get(k) is not None}}
                for v in (b.get("vfx") or []) if isinstance(v, dict) and v.get("kind") in VFX]
         act = ACT_ALIASES.get(b.get("act"), b.get("act"))
         timing = b.get("timing") or []

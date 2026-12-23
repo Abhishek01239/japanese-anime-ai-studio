@@ -248,6 +248,7 @@ python scripts/render_video.py --mode production --voices          # speak lines
 python scripts/validate_video.py output/youtube_short.mp4 --frames 1800 --loudness
 python scripts/validate_short_story.py my_story.json               # schema + timeline checks, pacing
 python scripts/validate_short_story.py --template pizza_heist --timeline events.json
+python scripts/scene_example.py --out output/scene_example          # scene/camera example + layout report
 python make_short.py --mode production --template last_slice
 ```
 
@@ -304,7 +305,7 @@ Field values:
 - **`camera`**: wide, establish, medium, close, punch, reaction, follow or pan.
 - **`transition`**: smooth, cut or whip.
 - **`sfx`**: a list of `{name, at, volume}`. Names come from `assets/sfx/manifest.json`.
-- **`vfx`**: a list of `{kind, who, at, seconds, anchor}`. Kinds are exclaim, question, anger, steam, sweat, motion_lines, speed_lines, crumbs, dust, impact, stars, hearts, zzz, symbols, explosion and flash. The anchor is head, hand, mouth, feet, screen or world.
+- **`vfx`**: a list of `{kind, who, at, seconds, anchor, scale, rotation, opacity, layer}` (only `kind` and `at` are needed). Kinds are exclaim, question, anger, steam, sweat, motion_lines, speed_lines, crumbs, dust, impact, stars, hearts, zzz, symbols, explosion and flash. The anchor is head, hand, mouth, feet, body, screen or world. `layer` is front, behind (under the characters) or screen.
 - **`actions[].target`**: the prop id for reach, grab, open, eat or drop.
 - **`to`**: a spot, a prop id or a character, for walk, run, sneak or tiptoe.
 - **`at`**: seconds into the beat before the action starts.
@@ -317,6 +318,7 @@ Interactions are physical, in `shorts/choreo.py`:
 - Bites remove pieces and throw crumbs.
 - A drop or a fall while holding something throws the prop on an arc to the floor.
 - Props never teleport.
+- Characters never stand inside furniture: after reaching over a table they step back out. The workflow's framing check runs the layout audit (`shorts/spatial.py`). See `docs/SCENE_CAMERA.md`.
 
 `shorts.timeline.compile_story` rejects stories with these problems:
 - negative times or invalid durations;
@@ -357,8 +359,9 @@ always fails the run.
 ### Claude Code agents (for changing the code)
 
 `.claude/agents/` holds the engineering agents that Claude Code uses when
-someone works on this repo: `master-orchestrator` (Agent 0) and
-`animation-engineer` (Agent 1) so far; agents 2–8 are added as their briefs
+someone works on this repo: `master-orchestrator` (Agent 0),
+`animation-engineer` (Agent 1), `story-timeline-engineer` (Agent 2) and
+`scene-camera-engineer` (Agent 3) so far; agents 4–8 are added as their briefs
 are written. The workflow agents load these briefs as their LLM system
 prompts, so both teams follow the same rules. Ownership and contracts:
 `docs/AGENT_ARCHITECTURE.md`, `docs/SHARED_INTERFACES.md`.

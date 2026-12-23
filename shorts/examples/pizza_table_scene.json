@@ -1,0 +1,42 @@
+{
+  "title": "Scene example: the table, the box and the slice",
+  "location": "kitchen",
+  "music": {"beds": [{"mood": "funny", "start": 0, "end": 12}, {"mood": "suspense", "start": 12, "end": 22}]},
+  "characters": [
+    {"name": "Max", "look": "cap", "home": "left"},
+    {"name": "Zoe", "look": "long hair", "home": "right"}
+  ],
+  "props": [
+    {"id": "table", "kind": "table", "at": "center"},
+    {"id": "box", "kind": "pizza_box", "on": "table"},
+    {"id": "slice", "kind": "pizza_slice", "in": "box"}
+  ],
+  "beats": [
+    {"act": "hook", "seconds": 2.4, "camera": "establish", "caption": "One table. *One* box.", "caption_style": "pop",
+     "sfx": [{"name": "pop", "at": 0.1}],
+     "actions": [{"who": "Max", "do": "idle", "emotion": "curious"}, {"who": "Zoe", "do": "idle", "emotion": "happy"}]},
+    {"act": "hook", "seconds": 2.6, "camera": "medium", "focus": "Max", "timing": ["anticipation"],
+     "actions": [{"who": "Max", "do": "open", "target": "box", "emotion": "excited"}, {"who": "Zoe", "do": "listen"}]},
+    {"act": "escalation", "seconds": 2.4, "camera": "close", "focus": "Max", "caption": "*Pizza.*", "caption_style": "bounce",
+     "vfx": [{"kind": "exclaim", "who": "Max", "at": 0.1}, {"kind": "hearts", "who": "Max", "at": 0.6, "seconds": 1.4}],
+     "actions": [{"who": "Max", "do": "idle", "emotion": "joyful"}]},
+    {"act": "escalation", "seconds": 2.8, "camera": "medium", "focus": "Max",
+     "actions": [{"who": "Max", "do": "reach", "target": "slice", "emotion": "curious"}]},
+    {"act": "escalation", "seconds": 2.4, "camera": "medium", "focus": "Max", "sfx": [{"name": "whoosh", "at": 0.9}],
+     "actions": [{"who": "Max", "do": "grab", "target": "slice", "emotion": "joyful"}]},
+    {"act": "subplot", "seconds": 3.6, "camera": "close", "focus": "Max", "caption": "Mine now.", "caption_style": "typewriter",
+     "actions": [{"who": "Max", "do": "chew", "target": "slice", "emotion": "happy"}, {"who": "Zoe", "do": "idle", "emotion": "suspicious"}]},
+    {"act": "climax", "seconds": 2.2, "camera": "punch", "focus": "Zoe", "transition": "cut", "caption": "THAT WAS *MINE*!", "caption_style": "shake",
+     "sfx": [{"name": "vine_boom", "at": 0.0}],
+     "vfx": [{"kind": "impact", "who": "Zoe", "at": 0.0, "seconds": 0.6, "anchor": "body", "scale": 1.4},
+             {"kind": "anger", "who": "Zoe", "at": 0.2, "seconds": 1.8},
+             {"kind": "symbols", "who": "Zoe", "at": 0.5, "seconds": 1.6}],
+     "actions": [{"who": "Zoe", "do": "angry", "emotion": "angry"}]},
+    {"act": "climax", "seconds": 2.2, "camera": "reaction", "focus": "Max", "timing": ["pause"],
+     "vfx": [{"kind": "sweat", "who": "Max", "at": 0.0, "seconds": 2.0}, {"kind": "question", "who": "Max", "at": 0.3}],
+     "actions": [{"who": "Max", "do": "shock", "emotion": "scared"}]},
+    {"act": "outro", "seconds": 2.0, "camera": "wide", "caption": "One table. *One* box.", "caption_style": "pop",
+     "vfx": [{"kind": "stars", "who": "Max", "at": 0.0, "seconds": 2.0, "opacity": 0.9}],
+     "actions": [{"who": "Max", "do": "shrug", "emotion": "happy"}, {"who": "Zoe", "do": "facepalm", "emotion": "annoyed"}]}
+  ]
+}

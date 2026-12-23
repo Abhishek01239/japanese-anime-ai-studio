@@ -11,6 +11,20 @@ While attached, the prop is drawn at the holder's wrist (the director passes
 a `hand(who, side, t)` function), so it moves with the hand on every frame
 and never teleports. A drop flies from the hand to its landing spot on an
 arc and settles with a bounce.
+
+Interaction verbs (`PropWorld.interact`) map onto these events:
+
+    approach / reach   no event: the grip point the character walks or reaches to
+    grab / lift        attach (lift also eases the prop up over 0.3 s, the hand carries it)
+    hold               nothing new: checks the prop is held
+    move               place with a duration: the prop slides to a new spot
+    release            detach placed gently at a spot (short flight, no bounce)
+    drop               detach with a flight and a bounce
+    consume            consume: the prop is gone (food that is eaten up)
+
+`PROP_SPECS` holds each kind's metadata: size, grip point (where the fist
+holds it, coordinated with the rig's `hold_at`), whether it can be held,
+eaten or carry things, its depth inside the props layer and its held angle.
 """
 from __future__ import annotations
 
@@ -32,10 +46,44 @@ HELD_ANGLE = {"pizza_slice": -75.0, "food": 0.0}   # times the holder's facing (
 HAND_KINDS = {"pizza_slice", "cup", "phone", "food", "gift_box", "laptop", "pizza_box", "plate"}
 
 
+@dataclass(frozen=True)
+class PropSpec:
+    size: tuple                   # (w, h) in character units
+    grip: tuple = (0.0, 0.0)      # the fist's point, in the drawing's units (origin: bottom centre)
+    holdable: bool = True
+    consumable: bool = False
+    surface: bool = False         # other props can sit on it
+    z: float = 0.0                # depth inside the props layer (furniture first)
+    held_angle: float = 0.0       # degrees while held, times the holder's facing
+    verbs: tuple = ("approach", "reach", "grab", "lift", "hold", "move", "release", "drop")
+
+
+_HAND = ("approach", "reach", "grab", "lift", "hold", "move", "release", "drop")
+PROP_SPECS = {
+    "table": PropSpec(SIZES["table"], holdable=False, surface=True, z=0, verbs=("approach", "reach")),
+    "chair": PropSpec(SIZES["chair"], holdable=False, surface=True, z=0, verbs=("approach", "move")),
+    "door": PropSpec(SIZES["door"], holdable=False, z=-1, verbs=("approach", "reach")),
+    "pizza_box": PropSpec(SIZES["pizza_box"], grip=(0.0, 0.0), surface=True, z=1),
+    "pizza_slice": PropSpec(SIZES["pizza_slice"], consumable=True, z=2, held_angle=-75.0,
+                            verbs=_HAND + ("consume",)),
+    "food": PropSpec(SIZES["food"], grip=(0.0, -40.0), consumable=True, z=2, verbs=_HAND + ("consume",)),
+    "cup": PropSpec(SIZES["cup"], grip=(44.0, -50.0), z=2),
+    "phone": PropSpec(SIZES["phone"], grip=(0.0, -40.0), z=2),
+    "laptop": PropSpec(SIZES["laptop"], grip=(0.0, -8.0), surface=True, z=1),
+    "gift_box": PropSpec(SIZES["gift_box"], grip=(0.0, -40.0), z=1),
+    "plate": PropSpec(SIZES["plate"], grip=(0.0, -12.0), surface=True, z=1),
+}
+VERBS = ("approach", "reach", "grab", "lift", "hold", "move", "release", "drop", "consume")
+
+
+def spec(kind: str) -> PropSpec:
+    return PROP_SPECS.get(kind, PropSpec(SIZES.get(kind, (100, 100))))
+
+
 @dataclass
 class PropEvent:
     t: float
-    kind: str                  # place | open | close | attach | detach | bite | consume
+    kind: str                  # place | open | close | attach | detach | bite | consume | lift
     who: str = ""
     side: str = "r"
     pos: tuple | None = None   # landing / placing position (world)
@@ -53,6 +101,7 @@ class Prop:
     parent: str = ""           # sits on / inside another prop
     inside: bool = False       # hidden inside the parent until it opens
     layer: int = 2
+    rotation: float = 0.0      # resting rotation (degrees)
     events: list = field(default_factory=list)
     bites_to_finish: int = 4
 
@@ -69,6 +118,18 @@ class Prop:
         self.events.append(ev)
         self.events.sort(key=lambda e: e.t)
 
+    @property
+    def spec(self) -> PropSpec:
+        return spec(self.kind)
+
+    def meta(self) -> dict:
+        """Interaction metadata (what the choreography and tools may do with it)."""
+        sp = self.spec
+        return {"id": self.id, "kind": self.kind, "layer": self.layer, "z": sp.z,
+                "holdable": sp.holdable, "consumable": sp.consumable, "surface": sp.surface,
+                "grip": sp.grip, "verbs": list(sp.verbs), "parent": self.parent,
+                "inside": self.inside, "bites_to_finish": self.bites_to_finish}
+
 
 @dataclass
 class PropState:
@@ -81,6 +142,7 @@ class PropState:
     bites: int = 0
     visible: bool = True
     held: bool = False
+    eaten: float = 0.0         # share of a food that is gone (bites / bites_to_finish)
 
 
 class PropWorld:
@@ -116,7 +178,10 @@ class PropWorld:
         for ev in p.events:
             if ev.t > t:
                 break
-            if ev.kind in ("detach", "place") and ev.pos is not None:
+            if ev.kind == "place" and ev.pos is not None and ev.dur > 0 and t < ev.t + ev.dur:
+                k = E.ease_in_out_cubic((t - ev.t) / ev.dur)          # move: slide there
+                x, y = x + (ev.pos[0] - x) * k, y + (ev.pos[1] - y) * k
+            elif ev.kind in ("detach", "place") and ev.pos is not None:
                 x, y = ev.pos
         if p.parent and not any(e.kind in ("attach", "detach", "place") and e.t <= t
                                 for e in p.events):
@@ -130,7 +195,7 @@ class PropWorld:
         p = self.props[pid]
         st = PropState(*self.rest_pos(pid, t))
         st.rotation = next((e.spin for e in reversed(p.events)
-                            if e.kind == "detach" and e.t + e.dur <= t), 0.0)
+                            if e.kind == "detach" and e.t + e.dur <= t), p.rotation)
         opened = 0.0
         for ev in p.events:
             if ev.t > t:
@@ -142,7 +207,7 @@ class PropWorld:
             elif ev.kind == "attach":
                 st.owner, st.side, st.held = ev.who, ev.side, True
                 st.rotation = next((e.spin for e in reversed(p.events)
-                                    if e.kind == "detach" and e.t + e.dur <= ev.t), 0.0)
+                                    if e.kind == "detach" and e.t + e.dur <= ev.t), p.rotation)
             elif ev.kind == "detach":
                 st.owner, st.held = "", False
                 if ev.dur > 0 and t - ev.t < ev.dur and ev.pos is not None and hand is not None:
@@ -168,18 +233,77 @@ class PropWorld:
                 st.visible = st.visible and par_open > 0.45
         if st.held and hand is not None:
             hx, hy, fd = hand(st.owner, st.side, t)
-            ang = HELD_ANGLE.get(p.kind, 0.0) * fd
-            att = max(e.t for e in p.events if e.kind == "attach" and e.t <= t)
-            k = (t - att) / 0.15
+            ang = p.spec.held_angle * fd
+            att_ev = max((e for e in p.events if e.kind == "attach" and e.t <= t), key=lambda e: e.t)
+            att = att_ev.t
+            k = (t - att) / max(0.15, att_ev.dur)
             if k < 1:          # the last few centimetres: the prop settles into the fist
                 w = E.ease_out_cubic(k)
                 st.x, st.y = st.x + (hx - st.x) * w, st.y + (hy - st.y) * w
                 st.rotation = st.rotation * (1 - w) + ang * w
             else:
                 st.x, st.y, st.rotation = hx, hy, ang
-        if st.bites >= p.bites_to_finish and p.kind in FOOD:
-            st.visible = False
+        if p.kind in FOOD:
+            st.eaten = min(1.0, st.bites / max(1, p.bites_to_finish))
+            if st.bites >= p.bites_to_finish:
+                st.visible = False
         return st
+
+    def phase(self, pid: str, t: float) -> str:
+        """inside | resting | moving | opening | held | flying | consumed."""
+        p = self.props[pid]
+        st = self.state(pid, t)
+        if not st.visible:
+            if p.inside and not any(e.kind in ("attach", "detach") and e.t <= t for e in p.events):
+                return "inside"
+            return "consumed"
+        if st.held:
+            return "held"
+        for ev in reversed(p.events):
+            if ev.t > t:
+                continue
+            if ev.kind == "detach" and ev.dur > 0 and t < ev.t + ev.dur:
+                return "flying"
+            if ev.kind == "place" and ev.dur > 0 and t < ev.t + ev.dur:
+                return "moving"
+            if ev.kind == "open" and t < ev.t + max(0.05, ev.dur):
+                return "opening"
+            break
+        return "resting"
+
+    def interact(self, verb: str, pid: str, t: float, who: str = "", side: str = "r",
+                 pos: tuple | None = None, dur: float = 0.0, spin: float | None = None):
+        """Record an interaction; returns the event added (None for approach/reach/hold)."""
+        p = self.props[pid]
+        if verb not in VERBS:
+            raise ValueError(f"unknown verb {verb!r}; use one of {', '.join(VERBS)}")
+        if verb not in p.spec.verbs:
+            raise ValueError(f"{p.kind} '{pid}' does not support {verb!r}")
+        if verb in ("approach", "reach"):
+            return None
+        if verb == "hold":
+            if self.owner_at(pid, t) != who:
+                raise ValueError(f"{who} does not hold '{pid}' at {t:.2f}s")
+            return None
+        if verb in ("grab", "lift"):
+            ev = PropEvent(t, "attach", who, side, dur=0.3 if verb == "lift" else 0.0)
+        elif verb == "move":
+            if pos is None:
+                raise ValueError("move needs a position")
+            ev = PropEvent(t, "place", who, side, pos=pos, dur=dur or 0.5)
+        elif verb in ("release", "drop"):
+            if pos is None:
+                raise ValueError(f"{verb} needs a landing position")
+            if verb == "release":
+                ev = PropEvent(t, "detach", who, side, pos=pos, dur=dur or 0.25,
+                               spin=p.rotation if spin is None else spin)
+            else:
+                ev = PropEvent(t, "detach", who, side, pos=pos, dur=dur or 0.7,
+                               spin=90.0 if spin is None else spin)
+        else:
+            ev = PropEvent(t, "consume", who)
+        p.add(ev)
+        return ev
 
     # -- drawing -----------------------------------------------------------------
     def draw(self, canvas, pid: str, t: float, hand=None):
@@ -193,6 +317,9 @@ class PropWorld:
         c.scale(p.scale, p.scale)
         if st.rotation:
             c.rotate(st.rotation % 360)
+        if st.held:                       # the fist holds the grip point, not the base
+            gx, gy = p.spec.grip
+            c.translate(-gx, -gy)
         DRAW.get(p.kind, _draw_food)(c, st, held=st.held)
         c.restore()
 
@@ -244,7 +371,7 @@ def _draw_slice(c, st, held=False):
     path.lineTo(60, 0)
     path.lineTo(0, -150)
     path.close()
-    bites = st.bites
+    bites = min(3, int(round(st.eaten * 4)))          # holes show the share eaten, tip first
     for k in range(bites):                            # bites eat down from the tip
         hole = skia.Path()
         hole.addCircle(-14 + 26 * (k % 2), -150 + 46 * k, 46)

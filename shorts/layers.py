@@ -60,6 +60,32 @@ class Stage:
     body_w: float            # widest part of a character (its head), pixels
     margin: float = 0.04     # safe margin, share of the frame width
     gap: float = 0.30        # minimum distance between characters, share of the frame width
+    obstacles: list = field(default_factory=list)   # (id, left, right): furniture on the floor
+
+    @property
+    def body_half(self) -> float:
+        """Half-width of a standing body (legs and torso, not the head), pixels."""
+        return self.body_w / 2 * 0.6
+
+    def blocked(self, x: float) -> tuple[str, float]:
+        """(furniture id, overlap px) of the worst furniture a body at x stands inside."""
+        worst = ("", 0.0)
+        for pid, lo, hi in self.obstacles:
+            d = min(x + self.body_half, hi) - max(x - self.body_half, lo)
+            if d > worst[1]:
+                worst = (pid, d)
+        return worst
+
+    def clear_of_furniture(self, x: float, prefer: float | None = None) -> float:
+        """Nearest x where a body does not stand inside furniture (toward `prefer` on ties)."""
+        pid, d = self.blocked(x)
+        if d <= 0:
+            return x
+        lo, hi = next((lo, hi) for i, lo, hi in self.obstacles if i == pid)
+        cands = [lo - self.body_half - 2, hi + self.body_half + 2]
+        cands = [c for c in cands if self.blocked(c)[1] <= 0] or cands
+        ref = x if prefer is None else prefer
+        return min(cands, key=lambda c: (abs(c - x) + 0.5 * abs(c - ref), c))
 
     @property
     def center(self) -> float:
@@ -83,9 +109,11 @@ class Stage:
     def is_offscreen(self, x: float) -> bool:
         return abs(x - self.center) > self.frame_w * 0.6
 
-    def free_spot(self, target: float, taken: list[float], start: float | None = None) -> float:
+    def free_spot(self, target: float, taken: list[float], start: float | None = None,
+                  avoid_furniture: bool = False) -> float:
         """The place nearest `target` that keeps `min_gap` from everyone on screen and,
-        when walking from `start`, does not pass through anybody standing in the way."""
+        when walking from `start`, does not pass through anybody standing in the way.
+        With `avoid_furniture`, a spot outside the furniture is preferred."""
         gap = self.min_gap
         on = [t for t in taken if not self.is_offscreen(t)]
         if start is not None:
@@ -98,11 +126,15 @@ class Stage:
         if self.is_offscreen(target):
             return target
         target = self.clamp_on_screen(target)
-        if all(abs(t - target) >= gap - 1e-6 for t in on):
+        if all(abs(t - target) >= gap - 1e-6 for t in on) and (avoid_furniture is False
+                                                                 or self.blocked(target)[1] <= 0):
             return target
         step = self.frame_w * 0.04
         cands = [self.clamp_on_screen(target + k * step) for k in range(-25, 26)]
         free = [x for x in cands if all(abs(t - x) >= gap - 1e-6 for t in on)]
+        if avoid_furniture:
+            clear = [x for x in free if self.blocked(x)[1] <= 0]
+            free = clear or free
         if not free:
             return target
         return min(free, key=lambda x: (abs(x - target), x))

@@ -72,6 +72,7 @@ class VfxEvent:
     opacity: float = 1.0
     ease: str = "ease_out_back"
     seed: int = 0
+    layer: str = ""            # "" (the kind's default) | front | behind | screen
 
 
 @dataclass
@@ -383,7 +384,7 @@ def build_events(tl: Timeline, names: list[str]):
                                    tuple(v["pos"]) if v.get("pos") else None,
                                    float(v.get("scale", 1.0)), float(v.get("rotation", 0.0)),
                                    float(v.get("opacity", 1.0)), v.get("ease") or "ease_out_back",
-                                   seed=bi * 31 + k))
+                                   seed=bi * 31 + k, layer=v.get("layer") or ""))
     tl.captions = caps
 
 

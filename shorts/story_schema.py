@@ -64,7 +64,12 @@ def story_schema() -> dict:
                         "type": "object", "required": ["kind"],
                         "properties": {"kind": {"enum": skit.VFX}, "who": {"type": "string"}, "at": at,
                                        "seconds": {"type": "number", "exclusiveMinimum": 0},
-                                       "on": {"enum": ["punchline"]}}}},
+                                       "on": {"enum": ["punchline"]},
+                                       "anchor": {"enum": skit.VFX_ANCHORS},
+                                       "layer": {"enum": skit.VFX_LAYERS},
+                                       "scale": {"type": "number", "minimum": 0.2, "maximum": 4},
+                                       "rotation": {"type": "number", "minimum": -180, "maximum": 180},
+                                       "opacity": {"type": "number", "minimum": 0, "maximum": 1}}}},
                     "actions": {"type": "array", "items": {
                         "type": "object", "required": ["who", "do"],
                         "properties": {"who": {"type": "string"}, "do": {"enum": sorted(known_actions())},

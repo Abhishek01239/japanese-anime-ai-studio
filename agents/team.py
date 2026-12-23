@@ -167,15 +167,18 @@ def animation_check(task, short, fps: int = 30):
 
 
 def scene_check(task, short, fps: int = 10):
-    """Agent 3: the shot's focus character is in frame; captions stay in the safe zones."""
+    """Agent 3: the shot's focus character is in frame; captions stay in the safe zones;
+    the spatial layout audit (spacing, feet on the floor, furniture, face cuts) passes."""
     from shorts.captions import BOTTOM_SAFE, TOP_SAFE
+    from shorts.spatial import audit
     out, total = 0, 0
     for i in range(int(short.duration * fps)):
         t = i / fps
-        shot = next((s for s in short.tl.shots if s.start <= t < s.end), None)
+        si = next((k for k, s in enumerate(short.tl.shots) if s.start <= t < s.end), None)
+        shot = short.tl.shots[si] if si is not None else None
         if not shot or shot.focus not in short.performers:
             continue
-        settle = {"smooth": 0.45, "whip": 0.2}.get(shot.transition, 0.0)
+        settle = short.camera.transition_dur(si)
         if shot.kind in ("punch", "reaction"):
             settle = max(settle, 0.2)
         if t - shot.start < settle:
@@ -197,6 +200,10 @@ def scene_check(task, short, fps: int = 10):
             task.problems.append(f"caption '{c.text[:20]}' shows for only {c.end - c.start:.2f}s")
     task.report["captions"] = len(short.tl.captions)
     task.report["safe zone"] = f"top {TOP_SAFE}, bottom {BOTTOM_SAFE}"
+    lay = audit(short, fps=fps)
+    task.report["layout"] = (f"min gap {lay.min_separation:.0f}px, furniture overlap "
+                             f"{len(lay.furniture_overlaps)} frames, face cuts {len(lay.face_cut)}")
+    task.problems.extend(lay.problems())
 
 
 def audio_check(task, short):

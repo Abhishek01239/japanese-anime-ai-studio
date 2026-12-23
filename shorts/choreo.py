@@ -17,6 +17,11 @@ steps that never teleport:
 * `drop`, or `fall` while holding something: the prop leaves the hand and
   flies on an arc to the floor (landing with a bounce).
 * any other action while holding something keeps it in the hand.
+* collision-aware placement: furniture standing on the floor is an obstacle.
+  A character may lean in over a table's edge to reach something on it,
+  but steps back out of the furniture before its next static action, and
+  walking "to" a spot never ends inside furniture.
+* food that is eaten up (its last bites, never put down again) is consumed.
 
 It also adds the automatic cues the story did not spell out (crumbs, dust,
 landing impacts, camera shakes) without duplicating the story's own.
@@ -29,7 +34,7 @@ from dataclasses import dataclass, field
 from animation.rig2d.actions import MOVING, Beat, Performer
 from animation.rig2d.gait import speed as gait_speed, style_for
 from shorts.camera import ShakeTrigger
-from shorts.props import Prop, PropEvent, PropWorld
+from shorts.props import FOOD, FURNITURE, Prop, PropEvent, PropWorld
 from shorts.timeline import SoundEvent, VfxEvent
 
 REACH = 0.9 * (150 + 140)          # comfortable arm reach (character units)
@@ -70,6 +75,8 @@ class Choreographer:
         self._x_at = {}
         self._hand = {}
         self.world = self._build_props()
+        stage.obstacles = [(p.id, p.x - p.size[0] / 2, p.x + p.size[0] / 2) for p in self.world
+                           if p.kind in FURNITURE and not p.parent]
 
     # -- props layout ------------------------------------------------------------------
     def _build_props(self) -> PropWorld:
@@ -110,7 +117,7 @@ class Choreographer:
         crouch = max(0.0, min(1.0, (ly - 60) / 260))
         shoulder = SHOULDER_Y + 250 * crouch           # crouching lowers the shoulders
         dy = ly - shoulder
-        horiz = math.sqrt(max(0.0, REACH ** 2 - dy * dy)) * 0.8
+        horiz = math.sqrt(max(0.0, REACH ** 2 - dy * dy)) * 0.95 + 30.0   # full reach + lean
         horiz = max(70.0, horiz)
         side = -1 if from_x <= wx else 1
         return wx + side * horiz * sc
@@ -170,6 +177,22 @@ class Choreographer:
                                      x[nm], x[nm], facing))
                 tgt = (a or {}).get("target", "")
                 tgt_prop = self.world.get(tgt) if tgt else None
+                interacting = tgt_prop is not None and act in ("grab", "take", "eat", "chew", "open",
+                                                               "reach") and holding[nm] != tgt
+                if not interacting and act not in MOVING and act != "fall" \
+                        and st.blocked(x[nm])[1] > st.body_half * 0.25 and end - t0 > 0.9:
+                    out_x = st.clear_of_furniture(x[nm], prefer=st.spot(homes.get(nm) or default[min(
+                        self.names.index(nm), len(default) - 1)]))
+                    out_x = st.free_spot(out_x, [x[o] for o in others], avoid_furniture=True)
+                    if abs(out_x - x[nm]) > 20:          # a small step back from the table
+                        step_t = min(0.55 + abs(out_x - x[nm]) / (3.2 * st.frame_w), (end - t0) * 0.4)
+                        d = 1 if out_x > x[nm] else -1
+                        carry = {"hold_at": (-d * HOLD[0], HOLD[1]), "side": hand[nm]} if holding[nm] else {}
+                        segs.append(Beat(t0, t0 + step_t, "walk", emo, False, "", x[nm], out_x,
+                                         -0.35 * d if look_x is not None else 0.35 * d, **carry))
+                        x[nm], t0 = out_x, t0 + step_t
+                        fd = 1 if (look_x if look_x is not None else st.center) >= x[nm] else -1
+                        facing = 0.35 * fd if look_x is not None else 0.1
                 kind = act
                 # interactions with props need the prop within reach: walk there first
                 if tgt_prop is not None and act in ("grab", "take", "eat", "chew", "open", "reach") \
@@ -266,6 +289,13 @@ class Choreographer:
                     last_fd[nm] = 1 if segs[-1].facing >= 0 else -1
                 beats[nm] += segs
                 self.hand_props[nm].append((start, end, prop[nm]))
+        for p in self.world:                             # food eaten up is consumed
+            if p.kind not in FOOD:
+                continue
+            bites = [e for e in p.events if e.kind == "bite"]
+            if len(bites) >= 2 and not any(e.kind in ("detach", "place") and e.t > bites[-1].t
+                                           for e in p.events):
+                p.bites_to_finish = len(bites)
         for s in self.tl.shots:                          # punchline zooms kick the camera
             if s.kind == "punch":
                 self.cues.shakes.append(ShakeTrigger(s.start + 0.05, 12))
@@ -316,7 +346,8 @@ class Choreographer:
             target = x[nm]
         if abs(target - x[nm]) < 50:                      # moving "to" where you are: cross over
             target = st.spot("right" if x[nm] <= st.center else "left")
-        target = st.free_spot(target, [x[o] for o in self.names if o != nm], start=x[nm])
+        target = st.free_spot(target, [x[o] for o in self.names if o != nm], start=x[nm],
+                              avoid_furniture=True)
         walk_t = min(end - t0, self._walk_time(nm, act, emo, abs(target - x[nm])))
         d = 1 if target >= x[nm] else -1
         carry = {}

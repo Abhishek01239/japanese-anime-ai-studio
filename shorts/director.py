@@ -5,7 +5,7 @@ The director wires the engine together:
     story ─ skit._clean ─ timeline.compile_story (timing, events, validation)
           ─ choreo (performers with IK, prop interactions, automatic cues)
           ─ camera.CameraPath (pre-computed shots, transitions, shakes)
-    frame(t) ─ layers.DrawList: set · props · characters · VFX · captions · overlays
+    frame(t) ─ scene_graph.SceneGraph: set · decor · props · characters · VFX · captions · overlays
     render() ─ shorts.render (parallel frame batches) + audio.shorts_mixer
 
 All drawing happens in a logical 1080x1920 frame; other output sizes (the
@@ -26,11 +26,13 @@ from animation.rig2d.design import Design
 from animation.rig2d.rig import vec, add
 from animation.rig2d.stage import voice_envelope
 from animation.rig2d.stick import StickFigure
-from shorts.camera import CameraPath
+from shorts.camera import CameraKey, CameraPath
 from shorts.captions import BubbleRenderer, CaptionRenderer, caption_typeface, TOP_SAFE
 from shorts.choreo import Choreographer
-from shorts.effects import Effects, SCREEN_KINDS
-from shorts.layers import DEPTH_LAYER, DrawList, Layer, Stage
+from shorts.decor import Decor
+from shorts.effects import Effects, SCREEN_KINDS, effect_layer
+from shorts.layers import DEPTH_LAYER, Layer, Stage
+from shorts.scene_graph import SceneGraph, View
 from shorts.sets import FLOOR_LINE, paint_set
 from shorts.timeline import compile_story
 
@@ -49,7 +51,8 @@ def P(c, a=255):
 class Short:
     def __init__(self, skit: dict, settings=None, work_dir: str | Path = ".",
                  width: int = 1080, height: int = 1920, fps: int = 30, voices: bool = True,
-                 mode: str = "production", duration_range: tuple | None = None, log=print):
+                 mode: str = "production", duration_range: tuple | None = None, log=print,
+                 camera_keys: list | None = None):
         from shorts.skit import _clean
         self.skit = _clean(skit)
         self.s, self.log = settings, log
@@ -82,6 +85,7 @@ class Short:
         ch = Choreographer(self.skit, self.tl, self.stage, self.chars, self.scale, self.envelope,
                            fps, _seed)
         self.performers = ch.run()
+        self._pose_cache: dict = {}
         self.world = ch.world
         self.hand_props = ch.hand_props
         self.tl.sounds = sorted(self.tl.sounds + ch.cues.sounds, key=lambda s: s.t)
@@ -89,12 +93,14 @@ class Short:
         self.camera = CameraPath(self.tl, self.stage, self._char_box, self._positions, self.seed)
         self.camera.shakes = ch.cues.shakes
         self.camera.extent = self._extent
+        self.camera.head = self._head
+        self.camera.keys = [k if isinstance(k, CameraKey) else CameraKey(**k) for k in (camera_keys or [])]
         self.camera.build()
         self.set_img = paint_set(self.skit["location"], self.BW, self.BH, self.seed)
+        self.decor = Decor(self.skit["location"], self.BW, self.BH, self.seed)
         self.effects = Effects(self.tf)
         self.captions = CaptionRenderer(caption_typeface())
         self.bubbles = BubbleRenderer(self.tf)
-        self._pose_cache: dict = {}
 
     # -- voices --------------------------------------------------------------------
     def _voice_lines(self) -> dict:
@@ -162,13 +168,18 @@ class Short:
         b = perf.beats[perf.beat_at(t)]
         half = self.stage.body_w / 2
         if b.action in ("fall", "recover"):
-            k = 0.6 if b.action == "fall" else 0.6 * max(0.0, 1 - (t - b.start) / 0.8)
+            k = 0.45 if b.action == "fall" else 0.45 * max(0.0, 1 - (t - b.start) / 0.8)
             reach = max(half, self.chars[nm].standing_height * self.scale[nm] * k)
             fd = 1 if b.facing >= 0 else -1
             return (reach, half) if fd > 0 else (half, reach)
         if b.action in ("grab", "reach") and b.target is not None and b.target[1] > 60:
             return half * 1.6, half * 1.6
         return half, half
+
+    def _head(self, nm: str, t: float) -> tuple[float, float, float]:
+        """(x, y, radius) of a figure's head in world pixels (camera face protection)."""
+        hx, hy, r, _ = self.anchor(nm, t, "head")
+        return hx, hy, r
 
     def _speaker(self, t):
         return next((ln.who for ln in self.tl.lines if ln.start <= t < ln.end), None)
@@ -273,66 +284,65 @@ class Short:
         c.drawRect(skia.Rect(0, 0, LW, LH), self._vig)
 
     # -- frames ----------------------------------------------------------------------
-    def frame(self, c, t):
-        t = min(t, self.duration - 1e-6)
+    def view(self, t: float) -> View:
         cx, cy, zoom, shx, shy = self.camera.at(t)
+        return View(cx, cy, zoom, shx, shy, LW, LH)
+
+    def build_graph(self, t: float) -> tuple[SceneGraph, View]:
+        """The scene graph of frame t (every draw call as a node, in strict layer order)."""
+        t = min(t, self.duration - 1e-6)
+        view = self.view(t)
+        cx, cy, zoom = view.cx, view.cy, view.zoom
         poses = self.poses(t)
         xs = {nm: x for nm, (_, x) in poses.items()}
         shot = self.tl.shots[max(0, max((i for i, s in enumerate(self.tl.shots) if s.start <= t),
                                         default=0))]
         focus = shot.focus
-        c.clear(skia.ColorWHITE)
-        c.save()
-        c.scale(self.k, self.k)
-        dl = DrawList()
-
-        def in_world(fn):
-            def run(cv):
-                cv.save()
-                cv.translate(LW / 2 + shx, LH / 2 + shy)
-                cv.scale(zoom, zoom)
-                cv.translate(-cx, -cy)
-                fn(cv)
-                cv.restore()
-            return run
-        dl.add(Layer.BACKGROUND, in_world(lambda cv: cv.drawImage(self.set_img, 0, 0)), name="set")
+        g = SceneGraph()
+        g.node("set", Layer.BACKGROUND, lambda cv: cv.drawImage(self.set_img, 0, 0))
+        for k, item in enumerate(self.decor.items):
+            g.node(f"decor:{item.kind}", Layer.BG_DECOR,
+                   lambda cv, item=item: self.decor.draw(cv, item, t), z=k)
         held_by = {}
         for p in self.world:
             st = self.world.state(p.id, t, self.hand)
             if st.held:
                 held_by.setdefault(st.owner, []).append(p.id)
                 continue
-            z = 0 if p.parent == "" else 1 + (0.5 if not p.inside else 0)
-            dl.add(Layer.FURNITURE, in_world(lambda cv, pid=p.id: self.world.draw(cv, pid, t, self.hand)),
-                   z=z, name=f"prop:{p.id}")
+            z = p.spec.z + (0.5 if p.parent and not p.inside else 0.0) + (0.25 if p.parent else 0.0)
+            g.node(f"prop:{p.id}", Layer.FURNITURE,
+                   lambda cv, pid=p.id: self.world.draw(cv, pid, t, self.hand), z=z)
         for nm in self.names:
             pose, x = poses[nm]
             layer = DEPTH_LAYER.get(self.depth.get(nm, "main"), Layer.MAIN)
             z = (1 if nm == focus else 0) + x / 1e5
-            dl.add(layer, in_world(lambda cv, nm=nm, pose=pose, x=x: self._character(cv, nm, t, pose, x)),
-                   z=z, name=f"char:{nm}")
+            g.node(f"char:{nm}", layer,
+                   lambda cv, nm=nm, pose=pose, x=x: self._character(cv, nm, t, pose, x), z=z)
             for pid in held_by.get(nm, []):
-                dl.add(layer, in_world(lambda cv, pid=pid: self.world.draw(cv, pid, t, self.hand)),
-                       z=z + 0.001, name=f"held:{pid}")
+                g.node(f"held:{pid}", layer, lambda cv, pid=pid: self.world.draw(cv, pid, t, self.hand),
+                       z=z + 0.001)
         for ev in self.tl.vfx:
             if not ev.start <= t < ev.end:
                 continue
-            if ev.kind in SCREEN_KINDS or ev.anchor == "screen" or (not ev.who and not ev.pos):
-                dl.add(Layer.VFX, lambda cv, ev=ev: self.effects.draw(
-                    cv, ev, t, LW / 2, LH * 0.45, 120, 1, (LW, LH)), z=1, name=f"vfx:{ev.kind}")
-            elif ev.who in xs:
+            lay = "screen" if ev.kind in SCREEN_KINDS else effect_layer(ev)
+            if lay == "screen" or (ev.who not in xs and not ev.pos):
+                g.node(f"vfx:{ev.kind}", Layer.VFX, lambda cv, ev=ev: self.effects.draw(
+                    cv, ev, t, LW / 2, LH * 0.45, 120, 1, (LW, LH)), z=1, space="screen")
+                continue
+            layer, z = (Layer.FURNITURE, 100.0) if lay == "behind" else (Layer.VFX, 0.0)
+            if ev.who in xs:
                 ax, ay, r, fd = self.anchor(ev.who, t, ev.anchor)
-                dl.add(Layer.VFX, in_world(lambda cv, ev=ev, ax=ax, ay=ay, r=r, fd=fd:
-                                           self.effects.draw(cv, ev, t, ax, ay, r, fd)), name=f"vfx:{ev.kind}")
-            elif ev.pos:
+                g.node(f"vfx:{ev.kind}", layer, lambda cv, ev=ev, ax=ax, ay=ay, r=r, fd=fd:
+                       self.effects.draw(cv, ev, t, ax, ay, r, fd), z=z)
+            else:
                 r = 150 * self.stage.body_w / 300
-                dl.add(Layer.VFX, in_world(lambda cv, ev=ev, r=r: self.effects.draw(
-                    cv, ev, t, ev.pos[0], ev.pos[1], r)), name=f"vfx:{ev.kind}")
+                g.node(f"vfx:{ev.kind}", layer, lambda cv, ev=ev, r=r: self.effects.draw(
+                    cv, ev, t, ev.pos[0], ev.pos[1], r), z=z)
         # captions avoid the focus face; bubbles sit over the speaker's head
         avoid = []
         if focus in xs:
             hx, hy, r, _ = self.anchor(focus, t, "head")
-            sx_, sy_ = (hx - cx) * zoom + LW / 2, (hy - cy) * zoom + LH / 2
+            sx_, sy_ = view.to_screen(hx, hy)
             rr = r * zoom * 1.1
             avoid.append(skia.Rect(sx_ - rr, sy_ - rr, sx_ + rr, sy_ + rr))
         cap = next((ev for ev in self.tl.captions if ev.start <= t < ev.end + 0.12), None)
@@ -341,7 +351,8 @@ class Short:
             top = self.captions.placement(cap.text, avoid)
             if top < LH / 2:
                 cap_bottom = self.captions.box(cap.text, top).bottom()
-            dl.add(Layer.CAPTIONS, lambda cv: self.captions.draw(cv, cap, t, avoid), z=1, name="caption")
+            g.node("caption", Layer.CAPTIONS, lambda cv: self.captions.draw(cv, cap, t, avoid), z=1,
+                   space="screen")
         for ln in self.tl.lines:
             if ln.start - 0.1 <= t < ln.end + 0.45 and ln.who in xs:
                 hx, hy, r, _ = self.anchor(ln.who, t, "head")
@@ -350,10 +361,17 @@ class Short:
                 by = max(by, cap_bottom + 260, TOP_SAFE + 220)
                 by = min(by, LH * 0.62)
                 text = self._line_text(ln)
-                dl.add(Layer.CAPTIONS, lambda cv, bx=bx, by=by, text=text, ln=ln: self.bubbles.draw(
-                    cv, bx, by, text, ln.start, ln.end, t), name=f"bubble:{ln.who}")
-        dl.add(Layer.OVERLAY, self._vignette, name="vignette")
-        dl.run(c)
+                g.node(f"bubble:{ln.who}", Layer.CAPTIONS, lambda cv, bx=bx, by=by, text=text, ln=ln:
+                       self.bubbles.draw(cv, bx, by, text, ln.start, ln.end, t), space="screen")
+        g.node("vignette", Layer.OVERLAY, self._vignette, space="screen")
+        return g, view
+
+    def frame(self, c, t):
+        g, view = self.build_graph(t)
+        c.clear(skia.ColorWHITE)
+        c.save()
+        c.scale(self.k, self.k)
+        g.render(c, view)
         c.restore()
 
     def _line_text(self, ln):
@@ -367,19 +385,7 @@ class Short:
 
     def draw_order(self, t: float) -> list[str]:
         """Names of the draw calls of frame t in the order they run (for tests)."""
-        names = []
-        surf = skia.Surface(8, 8)
-        orig = DrawList.run
-
-        def spy(dl, canvas):
-            names.extend(dl.order())
-            orig(dl, canvas)
-        DrawList.run = spy
-        try:
-            self.frame(surf.getCanvas(), t)
-        finally:
-            DrawList.run = orig
-        return names
+        return self.build_graph(t)[0].order()
 
     # -- sound -----------------------------------------------------------------------
     def soundtrack(self, path, library=None) -> dict:

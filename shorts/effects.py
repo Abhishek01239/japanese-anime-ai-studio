@@ -10,6 +10,11 @@ crumbs, dust, impact, stars, hearts, zzz, symbols, explosion (alias boom).
 World effects are drawn inside the camera transform at their anchor (a
 character's head / hand / mouth / feet, or a world position); `screen`
 effects are drawn over the whole frame.
+
+Layers (`effect_layer`): `front` effects are drawn in the particles/VFX layer
+over the characters, `behind` effects (dust puffs by default) in the props
+layer just under the characters, `screen` effects over the whole frame. An
+event's own `layer` wins over the kind's default.
 """
 from __future__ import annotations
 
@@ -25,6 +30,19 @@ SCREEN_KINDS = {"speed_lines", "explosion", "boom", "flash"}
 KINDS = ["exclaim", "question", "anger", "steam", "sweat", "motion_lines", "speed_lines",
          "crumbs", "dust", "impact", "stars", "hearts", "zzz", "symbols", "explosion", "boom",
          "flash"]
+
+
+DEFAULT_LAYER = {"dust": "behind", **{k: "screen" for k in SCREEN_KINDS}}
+
+
+def effect_layer(ev) -> str:
+    """front | behind | screen for a VFX event."""
+    lay = getattr(ev, "layer", "") or ""
+    if lay in ("front", "behind", "screen"):
+        return lay
+    if ev.anchor == "screen" or (not ev.who and not ev.pos):
+        return "screen"
+    return DEFAULT_LAYER.get(ev.kind, "front")
 
 
 def P(c, a=255):

@@ -8,7 +8,7 @@ The status column records reality only:
 - `COMPLETED` needs passing tests or a validated render on a recorded commit.
 - Commit is `—` until the work is committed.
 
-Contract version: SHARED_INTERFACES 1.1. Development branch: `claude/optimistic-allen-b2d5fc`.
+Contract version: SHARED_INTERFACES 1.3. Development branch: `claude/optimistic-allen-b2d5fc`.
 
 ## Agents
 
@@ -17,7 +17,7 @@ Contract version: SHARED_INTERFACES 1.1. Development branch: `claude/optimistic-
 | 0 | Master Orchestrator | `.claude/agents/master-orchestrator.md` | written |
 | 1 | Animation Engineer | `.claude/agents/animation-engineer.md` | written |
 | 2 | Story and Timeline Engineer | `.claude/agents/story-timeline-engineer.md` | written |
-| 3 | Scene and Camera Engineer | `.claude/agents/scene-camera-engineer.md` | waiting for the user's prompt |
+| 3 | Scene and Camera Engineer | `.claude/agents/scene-camera-engineer.md` | written |
 | 4 | Audio Engineer | `.claude/agents/audio-engineer.md` | waiting for the user's prompt |
 | 5 | Rendering Engineer | `.claude/agents/rendering-engineer.md` | waiting for the user's prompt |
 | 6 | DevOps Engineer | `.claude/agents/devops-engineer.md` | waiting for the user's prompt |
@@ -63,9 +63,17 @@ Contract version: SHARED_INTERFACES 1.1. Development branch: `claude/optimistic-
 | S08 | Word-level caption timing (`WordTiming`, per style, delayed punchline with `"on": "punchline"` sounds) | 2 | S06 | TESTING | "Whole." 51.99 s, "slice." 52.72 s with vine_boom; renderer reads `ev.words` (see X02) | cceebb2 |
 | S09 | Story JSON Schema + full validation (negative times, durations, references, states, outside beat, simultaneous actions) and `scripts/validate_short_story.py` | 2 | S06 | TESTING | `shorts/story_schema.py`, `schemas/story.schema.json`; `jsonschema` added to requirements.txt; every rejection category tested | cceebb2 |
 | S10 | Executable example `pizza_heist` (stolen slice, caught, exaggerated reaction) + tests + `docs/STORY_TIMELINE.md` | 2 | S05–S09 | TESTING | 59.74 s, 1,792 frames; local preview via run_agents: 896 frames, −14.3 LUFS, all workflow agents COMPLETED; `tests/test_story_timeline.py` 28 pass | cceebb2 |
-| X02 | **Cross-owner edit (by Agent 2, in Agent 3's file):** `shorts/captions.py` draws words at their `ev.words` times; delayed words wait instead of stopping the reveal | 3 | S08 | REVIEW_REQUIRED | Agent 3 to review when its prompt arrives | cceebb2 |
+| X02 | **Cross-owner edit (by Agent 2, in Agent 3's file):** `shorts/captions.py` draws words at their `ev.words` times; delayed words wait instead of stopping the reveal | 3 | S08 | COMPLETED | reviewed by Agent 3: kept as is; captions render in the scene graph's CAPTIONS layer | cceebb2 |
 | X03 | **Cross-owner edit (by Agent 2, in Agent 1's files):** limb pops found by the motion check after retiming: jump arm swing eased (0.22 s up, 0.32 s down), fall flail fades in, `_align_fk` makes IK and FK agree during blends, blend length measures the carried prop, released IK fades early | 1 | S07 | REVIEW_REQUIRED | `animation/rig2d/actions.py`; motion check now passes on all 4 stories (worst 201–299 px/frame, limit 300); rig tests 18 pass | cceebb2 |
 | X04 | **Orchestrator edits:** the critic runs `check_story` + `pacing_report`; an invalid `--story` file stops the run (exit 1); audio bed count fix; framing check skips the transition settle window | 0 | S09 | TESTING | `agents/team.py`; tested with a bad story file (exit 1, every problem listed) | cceebb2 |
+| C06 | Scene graph: nodes with transform and opacity, world/screen space, strict layer order; frames built from it | 3 | C01 | TESTING | `shorts/scene_graph.py`, `Short.build_graph`; `tests/test_scene_camera.py` | — |
+| C07 | Animated background decorations (clock, TV, motes, clouds) on layer 1 | 3 | C06 | TESTING | `shorts/decor.py` | — |
+| C08 | Spatial layout: furniture obstacles, step-out after reaching, layout audit wired into the framing check | 3 | C01 | TESTING | `shorts/layers.py`, `shorts/choreo.py`, `shorts/spatial.py`; furniture overlap 783/1006/711 frames → 0 on the 3 templates | — |
+| C09 | Prop metadata (PropSpec, grip points), verbs, move tween, lift, consume when eaten up | 3 | C02 | TESTING | `shorts/props.py`; slice now consumed in last_slice and pizza_heist | — |
+| C10 | Camera keyframes, micro shake, face protection, distance-aware smooth transitions, keyframe export | 3 | C03 | TESTING | `shorts/camera.py` | — |
+| C11 | VFX layers (front / behind / screen) and per-effect scale, rotation, opacity from stories | 3 | C04, X05 | TESTING | `shorts/effects.py` | — |
+| C12 | Example scene + script (reach, grab, hold, chew, crumbs, shock, zooms, comic VFX) | 3 | C06–C11 | TESTING | `shorts/examples/pizza_table_scene.json`, `scripts/scene_example.py`; preview rendered (349 frames, 23.25 s) | — |
+| X05 | **Cross-owner edit (by Agent 3, in Agent 2's files):** `VfxEvent.layer`; `_clean` and the schema keep a VFX `anchor, layer, scale, rotation, opacity` | 2 | C11 | REVIEW_REQUIRED | `shorts/timeline.py`, `shorts/skit.py`, `shorts/story_schema.py`, `schemas/story.schema.json` (regenerated) | — |
 | A11 | Sit pose (characters at a table stand today) | 1 | — | NOT_STARTED | requested by Agent 2 for table scenes | — |
 | I01 | Director rewrite composing all modules | 8 | A*, S*, C*, U*, R01 | REVIEW_REQUIRED | `shorts/director.py`; `make_short.py --mode` | df1759e |
 | I02 | AGENTS.md / README.md / plan status | 8 | I01 | REVIEW_REQUIRED | written by the docs helper; mentions agent files not written yet | df1759e |
@@ -89,4 +97,12 @@ Contract version: SHARED_INTERFACES 1.1. Development branch: `claude/optimistic-
 - **Contract:** SHARED_INTERFACES 1.1 → 1.2 (old act names still accepted).
 - **Evidence:** `tests/test_story_timeline.py` 28 pass; full suite passes; local previews of all 3 templates and the state showcase pass every workflow agent (motion, framing, audio, QA).
 - **Outside my files:** X02 (captions), X03 (rig limb pops the motion check found), X04 (workflow critic). Each is listed for its owner to review.
-- **Not done:** real Groq stories are untested; no sit pose (A11); the stolen slice is only half eaten.
+- **Not done:** real Groq stories are untested; no sit pose (A11). (The half-eaten slice was fixed by Agent 3, C09.)
+
+### Agent 3: Scene and Camera Engineer
+
+- **Built:** scene graph with strict layer order (C06); animated decor (C07); collision-aware layout and the layout audit (C08); prop metadata and verbs (C09); camera keyframes, micro shake, face protection, distance-aware transitions (C10); VFX layers and story transforms (C11); the example scene (C12); `docs/SCENE_CAMERA.md`; brief `.claude/agents/scene-camera-engineer.md`.
+- **Contract:** SHARED_INTERFACES 1.2 → 1.3.
+- **Evidence:** `tests/test_scene_camera.py` 31 pass; full suite passes; local previews of all 3 templates and the state showcase pass every workflow agent; layout audit: 0 furniture-overlap frames (was 783 / 1006 / 711), min gap 483–515 px, feet within 12 px of the floor.
+- **Outside my files:** X05 (timeline / skit / schema VFX fields), listed for Agent 2. Reviewed X02 (captions).
+- **Not done:** no sit pose (A11); the audit samples at 10 fps.

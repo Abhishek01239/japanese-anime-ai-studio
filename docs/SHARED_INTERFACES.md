@@ -1,11 +1,13 @@
 # Shared interfaces
 
-Contract version **1.2**, written from the code as it is now. Every agent
+Contract version **1.3**, written from the code as it is now. Every agent
 codes against these definitions. Only the orchestrator changes them: edit
 this file, bump the version, list the affected modules, and add follow-up
 tasks to `AGENT_TASK_BOARD.md`.
 
 Changes in 1.1 (Agent 1): `ik.two_bone(..., min_angle=12)` joint limit; transition blend time is derived from limb travel (`Performer._blend_for`); carrying hands keep `hold_at` through non-IK states; blinks are fully shut for ≥ 0.07 s. Affects: `shorts/choreo.py` (it now passes `hold_at`/`side` on walk and hold beats while carrying).
+
+Changes in 1.3 (Agent 3): frames are built as a `SceneGraph` of `SceneNode`s (transform + opacity, world or screen space) instead of a flat `DrawList`; layer 1 now holds animated decorations (`shorts/decor.py`); `Stage.obstacles` makes furniture collision-aware; `shorts/spatial.audit` is the layout check; props have `PropSpec` metadata (grip point, verbs, held angle), a rest `rotation`, `PropWorld.interact(verb, ...)` and `phase()`; food eaten up is consumed; the camera has `CameraKey` keyframes, micro shake, face protection and distance-aware smooth transitions (0.42–1.0 s); `VfxEvent.layer` (front / behind / screen) and stories may set a VFX `anchor, scale, rotation, opacity, layer`. Affects: `shorts/timeline.py` (VfxEvent.layer), `shorts/skit.py` and `shorts/story_schema.py` (VFX fields kept), `agents/team.py` (the framing check runs the layout audit).
 
 Changes in 1.2 (Agent 2): the third act is `subplot` (the sneaky subplot); `twist`, `sneak`, `intro`, `ending`, `punchline` are accepted aliases. Beats take `timing` (comic timing devices) and `callback`; sfx/vfx take `"on": "punchline"`. The timeline gains `actions`, `transitions`, `acts`, word-level caption timing (`CaptionEvent.words`), `events()`, `camera_keys()`, `to_json()` and `pacing_report()`. A JSON Schema lives in `schemas/story.schema.json` (`shorts/story_schema.py`). Affects: `shorts/captions.py` (it now reads `ev.words`), `agents/team.py` (the critic runs the schema and pacing checks).
 
@@ -76,7 +78,8 @@ marked ★. Check a file with `python scripts/validate_short_story.py my.json`.
     "focus": "Max", "transition": "smooth|cut|whip",
     "caption": "*ONE* slice left…", "caption_style": "pop|bounce|shake|slide|typewriter|emphasis|fade",
     "sfx": [{"name": "vine_boom", "at": 0.0, "volume": 1.0}],   // or "on": "punchline"
-    "vfx": [{"kind": "exclaim", "who": "Max", "at": 0.0, "seconds": 0.9, "anchor": "head"}],
+    "vfx": [{"kind": "exclaim", "who": "Max", "at": 0.0, "seconds": 0.9, "anchor": "head",
+             "scale": 1.0, "rotation": 0, "opacity": 1.0, "layer": "front|behind|screen"}],
     "actions": [{"who": "Max", "do": "grab", "emotion": "joyful",
                  "target": "slice", "to": "table", "at": 0.0, "seconds": 1.2, "say": "…"}]
   }]
@@ -142,17 +145,22 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
 
 ## 6. Scene graph
 
-`shorts/layers.py`
+`shorts/scene_graph.py`, `shorts/layers.py`, `shorts/decor.py`, `shorts/spatial.py`
 
 - **Draw order:** layers in strict order, then `z`, then insertion order:
   `0 BACKGROUND · 1 BG_DECOR · 2 FURNITURE (props) · 3 REAR · 4 MAIN · 5 FRONT (characters by depth) · 6 VFX · 7 CAPTIONS (captions + bubbles) · 8 OVERLAY (vignette)`.
-  A held prop is drawn in its holder's layer, just above the holder.
-- **`DrawList.add(layer, fn(canvas), z, name)`** with `.run(canvas)` and `.order()`. `Short.draw_order(t)` lists the draw calls of a frame, for tests.
-- **`Stage(world_w, world_h, frame_w, frame_h, ground, body_w, margin=0.04, gap=0.30)`**:
+  A held prop is drawn in its holder's layer, just above the holder. `behind` VFX are drawn at the top of layer 2 (under the characters).
+- **`SceneNode(name, layer, draw, z, space, x, y, rotation, scale, opacity, visible, children)`**: `space` is `world` (drawn through the camera) or `screen`; the transform is applied around the node origin; children inherit it.
+- **`SceneGraph`**: `node(name, layer, draw, **kw)`, `add(node)`, `ordered()`, `order()`, `layer_of(name)`, `in_layer(layer)`, `render(canvas, view)`. **`View(cx, cy, zoom, shake_x, shake_y)`** with `apply`, `to_screen`, `to_world`.
+- **`Short.build_graph(t) → (graph, view)`**; `Short.frame(c, t)` renders it; `Short.draw_order(t)` = `graph.order()`. (`layers.DrawList` remains for old callers.)
+- **Decor** (`Decor(location, world_w, world_h, seed)`): per set, a ticking wall clock, a flickering TV, dust motes or drifting clouds, placed on free wall space; pure functions of time.
+- **`Stage(world_w, world_h, frame_w, frame_h, ground, body_w, margin=0.04, gap=0.30, obstacles=[])`**:
   - `spot(name)`: left, center, right, far_left, far_right, offscreen_left, offscreen_right
-  - `min_gap = max(0.3·frame_w, 1.08·body_w)`
+  - `min_gap = max(0.3·frame_w, 1.08·body_w)`; `body_half` (torso and legs)
   - `clamp_on_screen(x)` keeps the safe margins
-  - `free_spot(target, taken, start)` returns the nearest free place without walking through anyone
+  - `obstacles`: `(id, left, right)` of furniture on the floor (set by the choreographer); `blocked(x)`, `clear_of_furniture(x, prefer)`
+  - `free_spot(target, taken, start, avoid_furniture=False)` returns the nearest free place without walking through anyone (and, if asked, outside furniture)
+- **Layout audit** `spatial.audit(short, fps=10) → LayoutReport` with `problems()` and `summary()`: characters closer than half `min_gap`; feet more than 24 px off the floor while standing; standing inside furniture (allowed while reaching / grabbing over its edge); the focus face cut by the frame edge after the camera settles; a body cut off in a wide shot.
 
 ## 7. Prop interactions
 
@@ -160,24 +168,26 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
 
 - **`Prop`:**
   - `id, kind` (one of `PROP_KINDS`: table, chair, pizza_box, pizza_slice, cup, phone, laptop, gift_box, door, food, plate)
-  - `x, y` (world px, bottom centre), `scale` (world px per unit), `layer`
+  - `x, y` (world px, bottom centre), `scale` (world px per unit), `layer`, `rotation` (rest, degrees)
   - `parent` / `inside`: sits on a parent, or is hidden inside it until it is opened
-  - `events`, `bites_to_finish`
+  - `events`, `bites_to_finish`; `.spec` (`PropSpec`) and `.meta()`
+- **`PropSpec(size, grip, holdable, consumable, surface, z, held_angle, verbs)`** in `PROP_SPECS`: `grip` is the point the fist holds in drawing units (cup: its handle); a held prop is drawn so its grip sits on the rig's wrist (`Short.hand`, the point Agent 1's `hold_at` carries).
 - **`PropEvent(t, kind, who, side, pos, dur, spin)`**, where kind is one of:
-  - `place`
+  - `place` (with `dur > 0`: slides there with ease_in_out_cubic)
   - `open` / `close` (with `dur`)
-  - `attach` (to a hand)
+  - `attach` (to a hand; settles into the fist over max(0.15 s, `dur`))
   - `detach` (flies over `dur` to `pos`, turning `spin` degrees)
   - `bite`
   - `consume`
-- **`PropWorld.state(id, t, hand)`** returns `PropState(x, y, rotation, owner, side, open, bites, visible, held)`. It is a pure function of `t`.
+- **Verbs** `PropWorld.interact(verb, id, t, who, side, pos, dur, spin)`: approach, reach (no event), grab (attach), lift (attach, 0.3 s settle), hold (checks the holder), move (place with a slide), release (gentle detach), drop (detach with a flight), consume. Verbs a kind does not support raise `ValueError`.
+- **`PropWorld.state(id, t, hand)`** returns `PropState(x, y, rotation, owner, side, open, bites, visible, held, eaten)`. It is a pure function of `t`. **`phase(id, t)`**: inside, resting, moving, opening, held, flying, consumed.
 - **Hand function:** `hand(who, side, t) → (world x, world y, facing)`, supplied by `Short.hand`.
 - **Continuity rules:**
-  - A prop never teleports. An attach blends from its resting place into the fist over 0.15 s.
+  - A prop never teleports. An attach blends from its resting place into the fist.
   - A detach always flies on an arc and lands with `ease_out_bounce`.
-  - Before any grab, the choreographer walks the character within reach.
+  - Before any grab, the choreographer walks the character within reach; it may lean in over a table's edge, then steps back out before its next static action.
   - Low targets make the character crouch.
-- **Event sequence in a story:** approach (`walk to=<prop>`), reach / open, grab (attach at 47 % of the beat), hold, move (walking while holding), release / drop / fall (detach), consume (`eat`: one bite every 1.6 s with munch and crumbs; the food disappears after `bites_to_finish`).
+- **Event sequence in a story:** approach (`walk to=<prop>`), reach / open, grab (attach at 47 % of the beat), hold, move (walking while holding), release / drop / fall (detach), consume (`eat`: one bite every 1.6 s with munch and crumbs; food that is never put down after its last bite is finished by that bite; otherwise it disappears after 4).
 
 ## 8. Camera
 
@@ -186,8 +196,10 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
 - **`CameraPath(timeline, stage, char_box, positions, seed)`**:
   - `.shakes = [ShakeTrigger(t, amount_px, decay)]`
   - `.extent(name, t) → (left, right)` gives half-widths, used for framing
+  - `.head(name, t) → (x, y, r)` world head, used for face protection and key focus
+  - `.keys = [CameraKey(t, cx, cy, zoom, focus, ease)]`: explicit keyframes (fields left None follow the shot); `Short(..., camera_keys=[...])`
   - `.build()` pre-computes every frame
-  - `.at(t) → (cx, cy, zoom, shake_x, shake_y)`
+  - `.at(t) → (cx, cy, zoom, shake_x, shake_y)`; `.keyframes(step=None)` exports the path; `.transition_dur(shot_index)`
 - **Shot kinds and framing:**
   - `wide`: fits the characters on screen, 0.91 ≤ zoom ≤ 1.08, slow drift
   - `establish`: push-in
@@ -197,17 +209,20 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
   - `close`: 2.05×
   - `reaction`: spring to 2.0×
   - `punch`: fast spring to 2.2×
+  - every framing is shifted (not zoomed) to keep the focus face, or in wide shots every face, inside the frame with a 3 % margin
 - **Transitions:**
-  - `smooth`: 0.42 s ease_in_out_cubic
+  - `smooth`: ease_in_out_cubic over 0.42–1.0 s, long enough that the peak speed stays under 4,000 screen px/s
   - `whip`: 0.18 s ease_out_back; punch shots also use 0.18 s
   - `cut`: instant
-- **Shakes:** deterministic seeded noise with an exponential decay, triggered by punch shots, impact or vine_boom sounds, and falls.
+  - keyframes take over from the shot framing and hand back over 0.4 s (ease_in_out_cubic)
+- **Shakes:** deterministic seeded noise with an exponential decay, triggered by punch shots, impact or vine_boom sounds, and falls; plus a micro handheld drift on punch (2.2 px), reaction (1.6 px) and close (0.9 px) shots.
 - **Determinism:** the camera depends only on time, so parallel workers agree.
 
 ## 9. VFX and captions
 
 - **VFX kinds** (`effects.KINDS`): exclaim, question, anger, steam, sweat, motion_lines, speed_lines, crumbs, dust, impact, stars, hearts, zzz, symbols, explosion/boom, flash.
-  - Pop-in uses `ease` over 0.18 s, and fade-out over the last 0.25 s.
+  - Pop-in uses `ease` over 0.18 s, and fade-out over the last 0.25 s; `opacity` scales the alpha; `scale` and `rotation` transform the effect around its anchor.
+  - Layer (`effects.effect_layer(ev)`): the event's `layer` (front, behind, screen), else the kind's default (dust: behind; speed_lines, explosion/boom, flash: screen; others: front).
   - `Effects.draw(canvas, ev, t, x, y, unit_radius, facing, screen)`.
 - **Captions** (`captions.CaptionRenderer.draw(canvas, ev, t, avoid_rects)`):
   - Inter Black (or DejaVu Sans Bold), white with a dark outline.

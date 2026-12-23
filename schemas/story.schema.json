@@ -344,6 +344,39 @@
                   "enum": [
                     "punchline"
                   ]
+                },
+                "anchor": {
+                  "enum": [
+                    "head",
+                    "hand",
+                    "mouth",
+                    "feet",
+                    "body",
+                    "screen",
+                    "world"
+                  ]
+                },
+                "layer": {
+                  "enum": [
+                    "front",
+                    "behind",
+                    "screen"
+                  ]
+                },
+                "scale": {
+                  "type": "number",
+                  "minimum": 0.2,
+                  "maximum": 4
+                },
+                "rotation": {
+                  "type": "number",
+                  "minimum": -180,
+                  "maximum": 180
+                },
+                "opacity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
                 }
               }
             }

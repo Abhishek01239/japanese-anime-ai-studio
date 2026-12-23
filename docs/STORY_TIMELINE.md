@@ -154,6 +154,6 @@ and every workflow agent passed (motion, framing, audio, QA).
 ## Known limits
 
 - There is no sit pose in the rig, so the characters stand at the table (a task for Agent 1).
-- Zoe takes two bites, so part of the slice is still visible at the end. Bite count is a choreography and props decision (Agent 3).
+- Fixed by Agent 3: food that is eaten and never put down is finished by its last bite, so Zoe's two bites finish the slice.
 - Durations are fitted by scaling beat lengths (0.7–1.6×), so act boundaries can drift up to about 1 s from their windows.
 - Production-length runs with real Groq-written stories have not been tried yet. The critic loop is only tested with a stubbed LLM.
