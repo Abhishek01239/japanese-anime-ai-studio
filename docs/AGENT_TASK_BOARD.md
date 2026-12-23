@@ -8,7 +8,7 @@ The status column records reality only:
 - `COMPLETED` needs passing tests or a validated render on a recorded commit.
 - Commit is `—` until the work is committed.
 
-Contract version: SHARED_INTERFACES 1.4. Development branch: `claude/optimistic-allen-b2d5fc`.
+Contract version: SHARED_INTERFACES 1.5. Development branch: `claude/optimistic-allen-b2d5fc`.
 
 ## Agents
 
@@ -19,7 +19,7 @@ Contract version: SHARED_INTERFACES 1.4. Development branch: `claude/optimistic-
 | 2 | Story and Timeline Engineer | `.claude/agents/story-timeline-engineer.md` | written |
 | 3 | Scene and Camera Engineer | `.claude/agents/scene-camera-engineer.md` | written |
 | 4 | Audio Engineer | `.claude/agents/audio-engineer.md` | written |
-| 5 | Rendering Engineer | `.claude/agents/rendering-engineer.md` | waiting for the user's prompt |
+| 5 | Rendering Engineer | `.claude/agents/rendering-engineer.md` | written |
 | 6 | DevOps Engineer | `.claude/agents/devops-engineer.md` | waiting for the user's prompt |
 | 7 | QA Engineer | `.claude/agents/qa-engineer.md` | waiting for the user's prompt |
 | 8 | Integration Engineer | `.claude/agents/integration-engineer.md` | waiting for the user's prompt |
@@ -48,6 +48,11 @@ Contract version: SHARED_INTERFACES 1.4. Development branch: `claude/optimistic-
 | U03 | `assets/sfx/README.md` | 4 | U01 | REVIEW_REQUIRED | written by the docs helper | df1759e |
 | R01 | Parallel batch renderer, retries, concat, mux | 5 | — | REVIEW_REQUIRED | `shorts/render.py`; production 1,800 frames in 80 s on 4 workers | df1759e |
 | R02 | ffprobe validator and CLI scripts | 5 | R01 | REVIEW_REQUIRED | `shorts/validate.py`, `scripts/render_video.py`, `scripts/validate_video.py` | df1759e |
+| R03 | Scheduler: usable CPUs (affinity, cgroup) capped by memory, batch plan proven to cover each frame once, progress with ETA, retries, dead-worker pool rebuild, cleanup on failure | 5 | R01 | TESTING | `shorts/render.py`; tests inject raised and crashed batches | — |
+| R04 | Frame validation: bookkeeping, per-segment ffprobe, PNG backend (`frame_%06d.png`) with numbering/size/integrity checks | 5 | R01 | TESTING | identical decoded pixels from 1 worker, 3 workers and the PNG backend | — |
+| R05 | Encoder and output checks: preview veryfast/23, production medium/20 High; audio range matches the video; `check()` adds AAC 48 kHz stereo, A/V drift ≤ 1.5 frames, MP4 container, tags | 5 | R02 | TESTING | 1 s full-size slice: 30 frames, High, 30/1, evenly spaced timestamps | — |
+| R06 | Partial renders and CLI options (`--start/--seconds/--backend/--batch-size/--max-memory-mb/--preset/--crf/--retries`) | 5 | R02 | TESTING | `scripts/render_video.py` | — |
+| R07 | Benchmarks, tests, docs | 5 | R03–R06 | TESTING | `scripts/benchmark_render.py`, `tests/test_renderer.py` (12 tests), `docs/RENDERING.md`; production 23.5 frames/s on 4 CPUs (2.8× sequential), whole video ≈ 85 s projected | — |
 | D01 | `generate-video.yml` workflow | 6 | R02 | REVIEW_REQUIRED | YAML parses; **never run on GitHub** | df1759e |
 | D02 | `test.yml` installs pytest; `shorts.yml` uses production mode | 6 | — | REVIEW_REQUIRED | YAML parses; never run on GitHub | df1759e |
 | Q01 | Engine test suite (animation, scene, audio, render) | 7 | all | TESTING | 54 new tests in `tests/test_engine_*.py`; full suite 151 passed, 1 skipped, 2 xfail (the bugs below) | df1759e |
@@ -123,3 +128,11 @@ Contract version: SHARED_INTERFACES 1.4. Development branch: `claude/optimistic-
 - **Evidence:** `tests/test_audio_pipeline.py` 23 pass; full suite passes; local previews of all 3 templates and the state showcase pass every workflow agent (final AAC −13.9 to −14.1 LUFS).
 - **Outside my files:** X06 (director wiring), X07 (workflow audio check).
 - **Not done:** no CC0 recordings or download sources configured (every sound is procedural); cue offsets are per-action constants, not measured from the pose.
+
+### Agent 5: Video Rendering and Performance Engineer
+
+- **Built:** CPU- and memory-aware scheduler with a proven batch plan, retries and dead-worker recovery (R03); frame/segment/PNG validation (R04); preview fast encode and stricter MP4 checks (R05); partial renders and CLI options (R06); benchmark script, tests and docs (R07); brief `.claude/agents/rendering-engineer.md`.
+- **Contract:** SHARED_INTERFACES 1.4 → 1.5 (additive; old calls unchanged).
+- **Evidence:** `tests/test_renderer.py` 12 pass and `tests/test_engine_render.py` 3 pass; full suite passes; benchmark (4 CPUs, 1080×1920): draw 80 ms/frame, sequential 8.4 frames/s, 4 workers 23.5 frames/s, mux 0.26 s per 4 s, encoder 140 MB per 1-thread process.
+- **Outside my files:** none.
+- **Not done:** no complete 1,800-frame production render (waits for integration approval, as the brief asks); memory estimate calibrated on one story.

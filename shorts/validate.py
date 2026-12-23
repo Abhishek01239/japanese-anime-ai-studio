@@ -2,8 +2,9 @@
 
 `check(path, ...)` returns a report dict with `ok` and a list of `problems`:
 dimensions, frame rate, exact frame count (packets are counted, not
-estimated), H.264 + yuv420p video, AAC audio, duration window, faststart
-(the `moov` index before `mdat`) and, optionally, loudness.
+estimated), H.264 + yuv420p video, AAC audio (48 kHz stereo), audio and video
+durations within 1.5 frames of each other, duration window, faststart (the
+`moov` index before `mdat`), container brand and tags and, optionally, loudness.
 """
 from __future__ import annotations
 
@@ -75,6 +76,18 @@ def check(path, width=1080, height=1920, fps=30, frames: int | None = None,
                    channels=a.get("channels"))
         if a["codec_name"] != "aac":
             problems.append(f"audio codec {a['codec_name']}, expected aac")
+        if rep["sample_rate"] != 48000 or a.get("channels") != 2:
+            problems.append(f"audio {rep['sample_rate']} Hz x{a.get('channels')}, expected 48000 Hz stereo")
+    if v is not None and a is not None:
+        vd, ad = float(v.get("duration") or 0), float(a.get("duration") or 0)
+        rep.update(video_duration=vd, audio_duration=ad, av_drift=round(ad - vd, 4))
+        if abs(ad - vd) > 1.5 / max(1, fps):
+            problems.append(f"audio {ad:.3f}s and video {vd:.3f}s differ by more than 1.5 frames")
+    tags = info["format"].get("tags") or {}
+    rep["brand"] = tags.get("major_brand", "")
+    rep["tags"] = {k: tags[k] for k in ("title", "comment", "encoder") if k in tags}
+    if info["format"].get("format_name", "").split(",")[0] not in ("mov", "mp4"):
+        problems.append(f"container {info['format'].get('format_name')}, expected mp4")
     dur = float(info["format"].get("duration", 0))
     rep["duration"] = dur
     if min_seconds is not None and dur < min_seconds - 0.05:

@@ -245,6 +245,9 @@ python scripts/render_video.py --mode production --template gift_swap --workers 
 python scripts/render_video.py --mode production --story my_story.json
 python scripts/render_video.py --mode production --idea "monday mornings"   # needs GROQ_API_KEY
 python scripts/render_video.py --mode production --voices          # speak lines with local TTS
+python scripts/render_video.py --mode preview --seconds 10         # only the first 10 s (fast iteration)
+python scripts/render_video.py --mode production --start 20 --seconds 5   # a full-quality slice
+python scripts/benchmark_render.py                                 # renderer stage timings
 python scripts/validate_video.py output/youtube_short.mp4 --frames 1800 --loudness
 python scripts/validate_short_story.py my_story.json               # schema + timeline checks, pacing
 python scripts/validate_short_story.py --template pizza_heist --timeline events.json
@@ -364,7 +367,8 @@ always fails the run.
 `.claude/agents/` holds the engineering agents that Claude Code uses when
 someone works on this repo: `master-orchestrator` (Agent 0),
 `animation-engineer` (Agent 1), `story-timeline-engineer` (Agent 2) and
-`scene-camera-engineer` (Agent 3) and `audio-engineer` (Agent 4) so far;
-agents 5–8 are added as their briefs are written. The workflow agents load these briefs as their LLM system
+`scene-camera-engineer` (Agent 3), `audio-engineer` (Agent 4) and
+`rendering-engineer` (Agent 5) so far; agents 6–8 are added as their briefs
+are written. The workflow agents load these briefs as their LLM system
 prompts, so both teams follow the same rules. Ownership and contracts:
 `docs/AGENT_ARCHITECTURE.md`, `docs/SHARED_INTERFACES.md`.

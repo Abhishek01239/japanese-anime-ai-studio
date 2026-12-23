@@ -1,11 +1,13 @@
 # Shared interfaces
 
-Contract version **1.4**, written from the code as it is now. Every agent
+Contract version **1.5**, written from the code as it is now. Every agent
 codes against these definitions. Only the orchestrator changes them: edit
 this file, bump the version, list the affected modules, and add follow-up
 tasks to `AGENT_TASK_BOARD.md`.
 
 Changes in 1.1 (Agent 1): `ik.two_bone(..., min_angle=12)` joint limit; transition blend time is derived from limb travel (`Performer._blend_for`); carrying hands keep `hold_at` through non-IK states; blinks are fully shut for ≥ 0.07 s. Affects: `shorts/choreo.py` (it now passes `hold_at`/`side` on walk and hold beats while carrying).
+
+Changes in 1.5 (Agent 5): the preview encodes with `-preset veryfast -crf 23` (production keeps medium / 20); `render_short` gains `backend` (`segments` | `frames`), `start` / `seconds` (partial renders), `preset` / `crf`, `max_memory_mb`, `validate` and a test hook `inject`; workers come from the usable CPUs (affinity, cgroup quota) capped by memory; batches are proven to cover every frame once; a dead worker rebuilds the pool with half the workers; every segment or PNG is validated before the join, and the MP4 after the mux; failures raise `RenderError` (a `RuntimeError`); temp files are removed on failure too. `check()` also checks AAC 48 kHz stereo, audio/video duration within 1.5 frames, the MP4 container, and reports `av_drift`, `brand`, `tags`. `<out>.json` gains a `render` block (timings, retries, memory peaks) and `validation`. Affects: nobody's code (the old call `render_short(short, out, workers=…)` works unchanged).
 
 Changes in 1.4 (Agent 4): manifest v2 (`delay`, `duck`, `category`, `source` per event; a `mix` block for music level, ducking and loudness); `SfxLibrary.validate / missing / generate_fallbacks / fetch / attribution / mix_config`; mixer `DuckConfig` (key bus = ducking SFX + dialogue, depth capped), `Bed.automation`, stems, and a master stage that falls back from linear loudnorm to gain + an oversampled true-peak limiter; `audio/cues.py` adds timeline-driven sounds (foot plants, actions, props, effects, punchlines) after choreography, with matching camera shakes. **Fixed:** the music stopped after the last ducking sound (the sidechain ended with its key). Affects: `shorts/director.py` (`auto_cues=True`, `cue_sheet`, `soundtrack(stems_dir=)`), `agents/team.py` (audio check validates the library).
 
@@ -20,12 +22,12 @@ Changes in 1.2 (Agent 2): the third act is `subplot` (the sneaky subplot); `twis
 | Size | 1080 × 1920 (9:16) | 540 × 960 |
 | Frame rate | 30 fps (constant) | 15 fps |
 | Duration | 55–60 s, target 60 s (60 s = 1,800 frames) | whatever the story needs (not range-checked) |
-| Video | H.264 (libx264 `-preset medium -crf 20`), yuv420p, High profile | same |
+| Video | H.264 (libx264 `-preset medium -crf 20`), yuv420p, High profile | H.264 `-preset veryfast -crf 23`, yuv420p, High |
 | Audio | AAC 192 kb/s, 48 kHz stereo | same |
 | Loudness | −14 LUFS integrated (accept −15.5 to −12.5), true peak ≤ −1 dBTP (mixer aims for −1.5) | same |
 | Container | MP4, `+faststart` (moov before mdat) | same |
 
-These are defined in `shorts/render.py` (`MODES`, `X264`),
+These are defined in `shorts/render.py` (`MODES`, with `preset` and `crf` per mode),
 `audio/shorts_mixer.py` (`TARGET_I`, `TARGET_TP`, `SR`),
 `shorts/timeline.py` (`PRODUCTION_RANGE`, `TARGET_SECONDS`) and
 `shorts/validate.py` (`check()` defaults).
@@ -264,22 +266,26 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
   - `soundtrack(path) → stats`
   - `render(out_path, workers) → Path`
   - `metadata() → dict`
-- **`shorts.render.render_short(short, out, workers, retries=2, per_batch, keep_temp, log, metadata)`:**
+- **`shorts.render.render_short(short, out, workers=None, retries=2, per_batch=None, keep_temp=False, log=print, metadata=None, backend="segments", start=0.0, seconds=None, preset=None, crf=None, max_memory_mb=None, validate=True)`:**
   1. Mixes the soundtrack.
-  2. Forks `workers` processes (default `nproc`, or `RENDER_WORKERS`). Each renders contiguous frame batches into x264 segments.
-  3. Retries a failed batch up to `retries` times.
-  4. Concatenates the segments with `-c copy`, muxes in AAC with `+faststart`, and writes `<out>.json` metadata.
-  5. Cleans up its temporary files.
-- **`shorts.validate.check(path, width, height, fps, frames, min_seconds, max_seconds, loudness)`** returns `{ok, problems[], width, height, fps, frames` (counted packets), `duration, video_codec, pix_fmt, audio_codec, sample_rate, atoms, loudness}`.
+  2. Plans contiguous batches over frames `[round(start·fps), +round(seconds·fps))` (default: all) and proves they cover each frame once (`check_plan`).
+  3. Picks workers with `plan_workers`: the request, else the usable CPUs (`cpu_count()`: affinity and cgroup quota, or `RENDER_WORKERS`), capped so `worker_memory_mb` × workers fits 80 % of the available memory.
+  4. Forks the workers. `segments`: each pipes raw RGBA into its own x264 segment. `frames`: each writes `frame_%06d.png` to disk.
+  5. Retries a failed batch up to `retries` times; a dead worker rebuilds the pool with half the workers.
+  6. Validates the frame bookkeeping and every segment or PNG, concatenates with `-c copy`, muxes the matching audio range in AAC with `+faststart`, validates the MP4 with `check()`, and writes `<out>.json` (metadata, `render` block, `validation`).
+  7. Cleans up its temporary files, on failure too. Raises `RenderError` on failure.
+- **Helpers:** `MODES`, `encoder_mode(w, h, fps)`, `cpu_count()`, `available_memory_mb()`, `worker_memory_mb(w, h, backend, threads)`, `plan_workers(...)`, `_batches(n, workers, per_batch, start)`, `check_plan(batches, first, last)`, `validate_frames(folder, first, last, w, h)`, `validate_segment(path, frames, w, h)`, `png_size(path)`.
+- **`shorts.validate.check(path, width, height, fps, frames, min_seconds, max_seconds, loudness)`** returns `{ok, problems[], width, height, fps, frames` (counted packets), `duration, video_duration, audio_duration, av_drift, video_codec, pix_fmt, audio_codec, sample_rate, channels, atoms, brand, tags, loudness}`.
 - **Command line:**
-  - `python scripts/render_video.py --mode preview|production [--template NAME | --story FILE | --idea TEXT] [--out DIR] [--workers N] [--voices]`
+  - `python scripts/render_video.py --mode preview|production [--template NAME | --story FILE | --idea TEXT] [--out DIR] [--workers N] [--voices] [--start S] [--seconds S] [--backend segments|frames] [--batch-size N] [--max-memory-mb MB] [--preset P] [--crf N] [--retries N] [--keep-temp]`
   - `python scripts/validate_video.py FILE [--mode …] [--frames N] [--loudness]`
+  - `python scripts/benchmark_render.py [--mode …] [--template NAME] [--start S] [--seconds S] [--workers N …] [--out DIR]`
 
 ## 12. Error handling
 
 - **Story problems:** `TimelineError(problems: list[str])`. Callers print the list. `write_skit` falls back to a built-in story when the LLM's story fails validation.
 - **Manifest problems:** `ManifestError`. A missing or broken sound file is never fatal: the fallback chain goes on to the procedural sound and logs why.
-- **FFmpeg failures:** `RuntimeError` carrying the last lines of stderr, from `shorts_mixer._run` or a render batch. A render batch is retried, then fails the whole render.
+- **FFmpeg failures:** `RuntimeError` carrying the last lines of stderr, from `shorts_mixer._run`, or `shorts.render.RenderError` (a `RuntimeError`) from a render batch, frame validation, the mux or output validation. A render batch is retried, then fails the whole render.
 - **Optional features** (TTS voices, Groq, the Inter font) degrade with a log line, never silently: bubbles only, built-in story, DejaVu Sans Bold.
 - **Entry points:** they exit with code 1 when rendering or validation fails, and `validation.json` lists the problems. Never report success without a passing `check()`.
 - **Logs:** `[module] message` lines. `scripts/render_video.py` mirrors them to `<out>/render.log`.

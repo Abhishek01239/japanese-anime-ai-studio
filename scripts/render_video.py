@@ -5,6 +5,9 @@
     python scripts/render_video.py --template gift_swap --workers 4
     python scripts/render_video.py --story my_story.json --out out/   # your own story JSON
     python scripts/render_video.py --idea "monday mornings"           # Groq writes it (GROQ_API_KEY)
+    python scripts/render_video.py --mode preview --seconds 10        # only the first 10 s (fast iteration)
+    python scripts/render_video.py --mode production --start 20 --seconds 5   # a 5 s slice at full quality
+    python scripts/render_video.py --backend frames                   # numbered PNG frames on disk, validated
 
 Writes <out>/<name>.mp4, <name>.json (metadata), story.json, validation.json
 and render.log. Exit code 1 if rendering or validation fails.
@@ -35,6 +38,15 @@ def main(argv=None) -> int:
     p.add_argument("--voices", action="store_true", help="speak lines with the local TTS")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--keep-temp", action="store_true")
+    p.add_argument("--seconds", type=float, default=None, help="render only this many seconds")
+    p.add_argument("--start", type=float, default=0.0, help="start at this time (seconds)")
+    p.add_argument("--backend", choices=["segments", "frames"], default="segments",
+                   help="segments: workers encode H.264 directly (default); frames: PNG files on disk")
+    p.add_argument("--batch-size", type=int, default=None, help="frames per batch (default ~3 per worker)")
+    p.add_argument("--max-memory-mb", type=int, default=None, help="memory budget for the workers")
+    p.add_argument("--preset", default=None, help="x264 preset (default: medium, preview veryfast)")
+    p.add_argument("--crf", type=int, default=None, help="x264 CRF (default: 20, preview 23)")
+    p.add_argument("--retries", type=int, default=2, help="retries per failed batch")
     args = p.parse_args(argv)
 
     from shorts.director import Short
@@ -74,10 +86,14 @@ def main(argv=None) -> int:
     log(f"timeline: {short.duration:.2f}s, {short.frames} frames, {len(short.tl.beats)} beats, "
         f"{len(short.tl.sounds)} sounds, {len(short.tl.vfx)} effects")
     video = short.render(out / f"{args.name}.mp4", workers=args.workers, log=log,
-                         keep_temp=args.keep_temp)
-    rep = check(video, m["width"], m["height"], m["fps"], frames=short.frames,
-                min_seconds=55 if args.mode == "production" else None,
-                max_seconds=60 if args.mode == "production" else None, loudness=True)
+                         keep_temp=args.keep_temp, backend=args.backend, start=args.start,
+                         seconds=args.seconds, per_batch=args.batch_size, preset=args.preset,
+                         crf=args.crf, max_memory_mb=args.max_memory_mb, retries=args.retries)
+    rendered = json.loads(video.with_suffix(".json").read_text())["render"]["frames"]
+    full = rendered == short.frames
+    rep = check(video, m["width"], m["height"], m["fps"], frames=rendered,
+                min_seconds=55 if args.mode == "production" and full else None,
+                max_seconds=60 if args.mode == "production" and full else None, loudness=full)
     (out / "validation.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")
     log(f"validation: {'OK' if rep['ok'] else 'FAILED ' + '; '.join(rep['problems'])}")
     log(f"total {time.time() - t0:.0f}s -> {video}")
