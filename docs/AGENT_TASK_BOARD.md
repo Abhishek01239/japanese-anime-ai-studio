@@ -22,7 +22,7 @@ The C agents are numbered C0–C7 so they don't clash with the stickman program'
 | C1 | Character Artwork and SVG Assets | prompt written |
 | C2 | Character Rigging and Animation | first deliverable in review |
 | C3 | Facial Animation and Lip-Sync | first deliverable in review |
-| C4 | Ink, Paint and Character Rendering | prompt written |
+| C4 | Ink, Paint and Character Rendering | first deliverable in review |
 | C5 | Secondary Motion, Acting and Props | prompt written |
 | C6 | Integration and Performance | prompt written |
 | C7 | QA and Visual Quality Control | prompt written |
@@ -31,7 +31,7 @@ The C agents are numbered C0–C7 so they don't clash with the stickman program'
 |---|---|---|---|---|---|---|
 | C-P0 | Contracts: architecture, asset schema, roadmap, prompts, SHARED_INTERFACES 2.0 §14, `interfaces.py`, `character.schema.json`, interface tests | C0 | — | COMPLETED | `tests/test_cartoon_interfaces.py` 6 passed; whole suite green (see commit) | this commit |
 | C1a | Max, front view: every part, 7 hands, face (7 eyes, 5 brows, 17 mouths), `character.json` (front art copied into the other views for now), `LICENSE.md`, ART_GUIDE | C1 | C-P0 | REVIEW_REQUIRED | Done with all three views at the user's request (C1b folded in). 149 SVGs from `scripts/cartoon/art/max.py`; `tests/test_cartoon_art.py` 301 passed; preview `scripts/cartoon/art/preview_sheet.py` (rig-assembled turnaround + poses). Awaiting gate G1 (user approves Max) | C1 commit |
-| C4a | SVG subset importer, `PartArt` bake (tapered ink, boil, far tint), stub first | C4 | C-P0 | NOT_STARTED | | — |
+| C4a | SVG subset importer, `PartArt` bake (tapered ink, boil, far tint), stub first | C4 | C-P0 | REVIEW_REQUIRED | `svg_import.py` (full v1 subset, `SvgSubsetError`, no DTDs), `inkpaint.py` (Bézier tapered ink with shadow-side weight, 3 boil drawings held 2 frames, cel shade, highlight fade, key-light glow on big fills, far tint and thinner far ink, Pictures + disk cache `.cache/cartoon_ink`). The loader picks it up automatically. `tests/test_cartoon_inkpaint.py` 36 passed. Whole Max at 1080x1920, one core: 17.35 ms/frame vs 9.92 ms flat SVG; the 6 ms target for 35 parts is not met (flat drawing alone is ~9 ms). Preview `scripts/cartoon/ink_preview.py`; details `docs/cartoon/INK_PAINT.md` | C4 commit |
 | C3a | `phoneme_timing.py` sidecar, `PHONEME_VISEME`, `LipSyncTrack`, `viseme_at`, fallback; face stub | C3 | C-P0 | REVIEW_REQUIRED | Real Kokoro timings (`Kokoro.create_timed`) through `audio/phoneme_timing.py` (`synthesize_line`: same Kokoro instance, voice, speed and ffmpeg chain as `TTSEngine`, plus `<line>.phonemes.json`; onset check). `animation/cartoon/lipsync.py`: misaki IPA to 10 visemes (8 mouth families), merge, 2-frame hold, M/B/P kept, vowel priority, pauses, transition stretch, brow beats, multi-speaker `speech_for`, envelope fallback only with no sidecar. `tests/test_lipsync.py` 48 passed. The sidecar hook is not yet in `TTSEngine.synthesize` (C6a X-row) | C3 commit |
 | C5a | Stubs: `secondary`, `smear`, `acting`, `props_bridge` (neutral defaults) | C5 | C-P0 | NOT_STARTED | | — |
 | C7a | `docs/CARTOON_QA_PLAN.md`, probe skeleton, review-sheet tool | C7 | C-P0 | NOT_STARTED | | — |
@@ -45,7 +45,7 @@ The C agents are numbered C0–C7 so they don't clash with the stickman program'
 | C6b | Full Max preview (turnaround, turn-in-place, 20 s voiced acting clip, 1080p stills) and benchmark | C6 | C2b, C3c | NOT_STARTED | | — |
 | C7c | Max review, then **gate G1: user approval** before any expansion | C7, C0 | C6b | NOT_STARTED | | — |
 | C5b | Secondary chains, smears, hand acting, props bridge | C5 | G1 | NOT_STARTED | | — |
-| C4b | Ink polish: line weight by depth, shade and rim tuning | C4 | G1 | NOT_STARTED | | — |
+| C4b | Ink polish: line weight by depth, shade and rim tuning | C4 | G1 | IN_PROGRESS | Far-side ink 0.85x and shadow-side line weight landed with C4a; rim light and boil strength still to set with C0 after G1 | C4 commit |
 | C6c | Performance to the architecture §6 budget, shared bake cache | C6 | C5b | NOT_STARTED | | — |
 | C7d | Motion probes (determinism, smear limits, grips in every view, frame budget), then **gate G2** (cookie_chase preview with cartoon Max) | C7, C0 | C5b, C6c | NOT_STARTED | | — |
 | C1c | Zoe plus a parametric character template | C1 | G2 | NOT_STARTED | | — |

@@ -12,3 +12,5 @@ models/
 !assets/characters/*.png
 !assets/characters/*/*.png
 output/**/*.phonemes.json
+.cache/
+output/cartoon/**/perf.json
