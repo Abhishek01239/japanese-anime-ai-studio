@@ -30,7 +30,7 @@ The C agents are numbered C0–C7 so they don't clash with the stickman program'
 | ID | Task | Owner | Depends on | Status | Evidence / notes | Commit |
 |---|---|---|---|---|---|---|
 | C-P0 | Contracts: architecture, asset schema, roadmap, prompts, SHARED_INTERFACES 2.0 §14, `interfaces.py`, `character.schema.json`, interface tests | C0 | — | COMPLETED | `tests/test_cartoon_interfaces.py` 6 passed; whole suite green (see commit) | this commit |
-| C1a | Max, front view: every part, 7 hands, face (7 eyes, 5 brows, 17 mouths), `character.json` (front art copied into the other views for now), `LICENSE.md`, ART_GUIDE | C1 | C-P0 | NOT_STARTED | | — |
+| C1a | Max, front view: every part, 7 hands, face (7 eyes, 5 brows, 17 mouths), `character.json` (front art copied into the other views for now), `LICENSE.md`, ART_GUIDE | C1 | C-P0 | REVIEW_REQUIRED | Done with all three views at the user's request (C1b folded in). 149 SVGs from `scripts/cartoon/art/max.py`; `tests/test_cartoon_art.py` 301 passed; preview `scripts/cartoon/art/preview_sheet.py` (rig-assembled turnaround + poses). Awaiting gate G1 (user approves Max) | C1 commit |
 | C4a | SVG subset importer, `PartArt` bake (tapered ink, boil, far tint), stub first | C4 | C-P0 | NOT_STARTED | | — |
 | C3a | `phoneme_timing.py` sidecar, `PHONEME_VISEME`, `LipSyncTrack`, `viseme_at`, fallback; face stub | C3 | C-P0 | NOT_STARTED | | — |
 | C5a | Stubs: `secondary`, `smear`, `acting`, `props_bridge` (neutral defaults) | C5 | C-P0 | NOT_STARTED | | — |
@@ -39,7 +39,7 @@ The C agents are numbered C0–C7 so they don't clash with the stickman program'
 | C3b | `face.py` on the front view: expressions, blink, pupils, visemes | C3 | C1a, C4a, C3a | NOT_STARTED | | — |
 | C6a | Director `style="cartoon"`, `DrawContext`, speech tracks, TTS sidecar hook (X-row), `--style` options (X-row), `preview_character.py`, `benchmark.py` | C6 | C2a, C3b | NOT_STARTED | | — |
 | C7b | Front-view prototype review: probes plus review sheets; C0 review | C7 | C6a | NOT_STARTED | | — |
-| C1b | Max `three_quarter` and `side` views | C1 | C7b | NOT_STARTED | | — |
+| C1b | Max `three_quarter` and `side` views | C1 | C7b | REVIEW_REQUIRED | Delivered with C1a (user asked for all three views at once); C7b review still due | C1 commit |
 | C2b | View switching with dead band, mirroring, l/r art swap | C2 | C1b | NOT_STARTED | | — |
 | C3c | Face in every view | C3 | C1b | NOT_STARTED | | — |
 | C6b | Full Max preview (turnaround, turn-in-place, 20 s voiced acting clip, 1080p stills) and benchmark | C6 | C2b, C3c | NOT_STARTED | | — |

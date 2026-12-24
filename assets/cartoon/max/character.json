@@ -1,0 +1,1537 @@
+{
+  "schema": "cartoon-character/1",
+  "id": "max",
+  "name": "Max",
+  "version": "0.1.0",
+  "license": "original-repo",
+  "authors": [
+    "japanese-anime-ai-studio contributors (C1)"
+  ],
+  "description": "Energetic 16-year-old in a blue cap with a white front panel, mustard T-shirt with a red stripe, slate shorts, striped socks, red sneakers.",
+  "proportions": {
+    "thigh": 170,
+    "shin": 165,
+    "torso": 255,
+    "neck": 30,
+    "head_r": 132,
+    "upper_arm": 140,
+    "forearm": 128,
+    "shoulder_w": 80,
+    "hip_w": 46
+  },
+  "palette": {
+    "outline": "#2b2233",
+    "skin": "#f6cfae",
+    "skin_shadow": "#e2a684",
+    "skin_highlight": "#fde6d2",
+    "hair": "#6b3e26",
+    "hair_shadow": "#4b2a18",
+    "hair_highlight": "#8f5c3b",
+    "cap": "#2f6fd6",
+    "cap_shadow": "#2152a6",
+    "cap_highlight": "#5d95ef",
+    "panel": "#f4f2ec",
+    "panel_shadow": "#cfd2d9",
+    "shirt": "#ffb427",
+    "shirt_shadow": "#e08a10",
+    "shirt_highlight": "#ffd572",
+    "trim": "#e4502b",
+    "trim_shadow": "#b83a1c",
+    "shorts": "#3c5672",
+    "shorts_shadow": "#283d55",
+    "shorts_highlight": "#56738f",
+    "sock": "#f7f6f1",
+    "sock_shadow": "#d7d6ce",
+    "shoe": "#e4502b",
+    "shoe_shadow": "#b83a1c",
+    "shoe_highlight": "#ff8a5e",
+    "sole": "#f7f6f1",
+    "sole_shadow": "#cfcfc6",
+    "eye_white": "#ffffff",
+    "iris": "#5a3a22",
+    "pupil": "#1d1520",
+    "brow": "#4b2a18",
+    "mouth": "#5c1f2b",
+    "tongue": "#e8696b",
+    "teeth": "#ffffff"
+  },
+  "style": {
+    "line_width": 7.0,
+    "taper": 0.55,
+    "boil": 0.7,
+    "far_tint": 0.16
+  },
+  "views": {
+    "front": {
+      "parts": {
+        "hair_back": {
+          "file": "views/front/hair_back.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": -40
+        },
+        "l_shin": {
+          "file": "views/front/shin.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_shin",
+          "z": -24
+        },
+        "r_shin": {
+          "file": "views/front/shin.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_shin",
+          "z": -24
+        },
+        "l_thigh": {
+          "file": "views/front/l_thigh.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_thigh",
+          "z": -22
+        },
+        "r_thigh": {
+          "file": "views/front/r_thigh.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_thigh",
+          "z": -22
+        },
+        "l_foot": {
+          "file": "views/front/l_foot.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_foot",
+          "z": -20
+        },
+        "r_foot": {
+          "file": "views/front/r_foot.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_foot",
+          "z": -20
+        },
+        "pelvis": {
+          "file": "views/front/pelvis.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "pelvis",
+          "z": -10
+        },
+        "neck": {
+          "file": "views/front/neck.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "neck",
+          "z": -5
+        },
+        "torso": {
+          "file": "views/front/torso.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "torso",
+          "z": 0
+        },
+        "head": {
+          "file": "views/front/head.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": 30
+        },
+        "hair_front": {
+          "file": "views/front/hair_front.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": 40
+        },
+        "accessory_cap": {
+          "file": "views/front/accessory_cap.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": 45
+        },
+        "l_upper_arm": {
+          "file": "views/front/upper_arm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_upper_arm",
+          "z": 60
+        },
+        "r_upper_arm": {
+          "file": "views/front/upper_arm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_upper_arm",
+          "z": 60
+        },
+        "l_forearm": {
+          "file": "views/front/forearm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_forearm",
+          "z": 61
+        },
+        "r_forearm": {
+          "file": "views/front/forearm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_forearm",
+          "z": 61
+        }
+      },
+      "hand_z": {
+        "l": 62,
+        "r": 62
+      }
+    },
+    "three_quarter": {
+      "parts": {
+        "r_upper_arm": {
+          "file": "views/three_quarter/upper_arm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_upper_arm",
+          "z": -61
+        },
+        "r_forearm": {
+          "file": "views/three_quarter/forearm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_forearm",
+          "z": -60
+        },
+        "hair_back": {
+          "file": "views/three_quarter/hair_back.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": -40
+        },
+        "r_shin": {
+          "file": "views/three_quarter/shin.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_shin",
+          "z": -34
+        },
+        "r_thigh": {
+          "file": "views/three_quarter/thigh.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_thigh",
+          "z": -32
+        },
+        "r_foot": {
+          "file": "views/three_quarter/foot.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_foot",
+          "z": -30
+        },
+        "l_shin": {
+          "file": "views/three_quarter/shin.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_shin",
+          "z": -24
+        },
+        "l_thigh": {
+          "file": "views/three_quarter/thigh.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_thigh",
+          "z": -22
+        },
+        "l_foot": {
+          "file": "views/three_quarter/foot.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_foot",
+          "z": -20
+        },
+        "pelvis": {
+          "file": "views/three_quarter/pelvis.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "pelvis",
+          "z": -10
+        },
+        "neck": {
+          "file": "views/three_quarter/neck.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "neck",
+          "z": -5
+        },
+        "torso": {
+          "file": "views/three_quarter/torso.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "torso",
+          "z": 0
+        },
+        "head": {
+          "file": "views/three_quarter/head.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": 30
+        },
+        "hair_front": {
+          "file": "views/three_quarter/hair_front.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": 40
+        },
+        "accessory_cap": {
+          "file": "views/three_quarter/accessory_cap.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": 45
+        },
+        "l_upper_arm": {
+          "file": "views/three_quarter/upper_arm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_upper_arm",
+          "z": 60
+        },
+        "l_forearm": {
+          "file": "views/three_quarter/forearm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_forearm",
+          "z": 61
+        }
+      },
+      "hand_z": {
+        "l": 62,
+        "r": -59
+      }
+    },
+    "side": {
+      "parts": {
+        "r_upper_arm": {
+          "file": "views/side/upper_arm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_upper_arm",
+          "z": -61
+        },
+        "r_forearm": {
+          "file": "views/side/forearm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_forearm",
+          "z": -60
+        },
+        "hair_back": {
+          "file": "views/side/hair_back.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": -40
+        },
+        "r_shin": {
+          "file": "views/side/shin.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_shin",
+          "z": -34
+        },
+        "r_thigh": {
+          "file": "views/side/thigh.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_thigh",
+          "z": -32
+        },
+        "r_foot": {
+          "file": "views/side/foot.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "r_foot",
+          "z": -30
+        },
+        "l_shin": {
+          "file": "views/side/shin.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_shin",
+          "z": -24
+        },
+        "l_thigh": {
+          "file": "views/side/thigh.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_thigh",
+          "z": -22
+        },
+        "l_foot": {
+          "file": "views/side/foot.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_foot",
+          "z": -20
+        },
+        "pelvis": {
+          "file": "views/side/pelvis.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "pelvis",
+          "z": -10
+        },
+        "neck": {
+          "file": "views/side/neck.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "neck",
+          "z": -5
+        },
+        "torso": {
+          "file": "views/side/torso.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "torso",
+          "z": 0
+        },
+        "head": {
+          "file": "views/side/head.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": 30
+        },
+        "hair_front": {
+          "file": "views/side/hair_front.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": 40
+        },
+        "accessory_cap": {
+          "file": "views/side/accessory_cap.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "head",
+          "z": 45
+        },
+        "l_upper_arm": {
+          "file": "views/side/upper_arm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_upper_arm",
+          "z": 60
+        },
+        "l_forearm": {
+          "file": "views/side/forearm.svg",
+          "pivot": [
+            0,
+            0
+          ],
+          "bone": "l_forearm",
+          "z": 61
+        }
+      },
+      "hand_z": {
+        "l": 62,
+        "r": -59
+      }
+    }
+  },
+  "face": {
+    "front": {
+      "eyes_at": [
+        0,
+        0
+      ],
+      "brows_at": [
+        0,
+        -46
+      ],
+      "mouth_at": [
+        0,
+        64
+      ],
+      "eyes": {
+        "open": {
+          "file": "face/front/eyes_open.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "half": {
+          "file": "face/front/eyes_half.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "closed": {
+          "file": "face/front/eyes_closed.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "happy": {
+          "file": "face/front/eyes_happy.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "angry": {
+          "file": "face/front/eyes_angry.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "sad": {
+          "file": "face/front/eyes_sad.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "surprised": {
+          "file": "face/front/eyes_surprised.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        }
+      },
+      "pupils": {
+        "art": {
+          "file": "face/front/pupil.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "at": [
+          [
+            -40,
+            4
+          ],
+          [
+            40,
+            4
+          ]
+        ],
+        "range": [
+          9,
+          9
+        ]
+      },
+      "brows": {
+        "neutral": {
+          "file": "face/front/brows_neutral.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "raised": {
+          "file": "face/front/brows_raised.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "angry": {
+          "file": "face/front/brows_angry.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "sad": {
+          "file": "face/front/brows_sad.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "worried": {
+          "file": "face/front/brows_worried.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        }
+      },
+      "mouths": {
+        "rest": {
+          "file": "face/front/mouth_rest.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "MBP": {
+          "file": "face/front/mouth_mbp.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "AI": {
+          "file": "face/front/mouth_ai.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "E": {
+          "file": "face/front/mouth_e.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "O": {
+          "file": "face/front/mouth_o.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "U": {
+          "file": "face/front/mouth_u.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "FV": {
+          "file": "face/front/mouth_fv.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "L": {
+          "file": "face/front/mouth_l.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "WQ": {
+          "file": "face/front/mouth_wq.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "etc": {
+          "file": "face/front/mouth_etc.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "smile": {
+          "file": "face/front/mouth_smile.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "grin": {
+          "file": "face/front/mouth_grin.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "frown": {
+          "file": "face/front/mouth_frown.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "open_smile": {
+          "file": "face/front/mouth_open_smile.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "shout": {
+          "file": "face/front/mouth_shout.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "smirk": {
+          "file": "face/front/mouth_smirk.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "wavy": {
+          "file": "face/front/mouth_wavy.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "three_quarter": {
+      "eyes_at": [
+        26,
+        -2
+      ],
+      "brows_at": [
+        26,
+        -48
+      ],
+      "mouth_at": [
+        44,
+        66
+      ],
+      "eyes": {
+        "open": {
+          "file": "face/three_quarter/eyes_open.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "half": {
+          "file": "face/three_quarter/eyes_half.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "closed": {
+          "file": "face/three_quarter/eyes_closed.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "happy": {
+          "file": "face/three_quarter/eyes_happy.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "angry": {
+          "file": "face/three_quarter/eyes_angry.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "sad": {
+          "file": "face/three_quarter/eyes_sad.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "surprised": {
+          "file": "face/three_quarter/eyes_surprised.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        }
+      },
+      "pupils": {
+        "art": {
+          "file": "face/three_quarter/pupil.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "at": [
+          [
+            -34,
+            4
+          ],
+          [
+            40,
+            4
+          ]
+        ],
+        "range": [
+          8,
+          8
+        ]
+      },
+      "brows": {
+        "neutral": {
+          "file": "face/three_quarter/brows_neutral.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "raised": {
+          "file": "face/three_quarter/brows_raised.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "angry": {
+          "file": "face/three_quarter/brows_angry.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "sad": {
+          "file": "face/three_quarter/brows_sad.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "worried": {
+          "file": "face/three_quarter/brows_worried.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        }
+      },
+      "mouths": {
+        "rest": {
+          "file": "face/three_quarter/mouth_rest.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "MBP": {
+          "file": "face/three_quarter/mouth_mbp.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "AI": {
+          "file": "face/three_quarter/mouth_ai.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "E": {
+          "file": "face/three_quarter/mouth_e.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "O": {
+          "file": "face/three_quarter/mouth_o.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "U": {
+          "file": "face/three_quarter/mouth_u.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "FV": {
+          "file": "face/three_quarter/mouth_fv.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "L": {
+          "file": "face/three_quarter/mouth_l.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "WQ": {
+          "file": "face/three_quarter/mouth_wq.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "etc": {
+          "file": "face/three_quarter/mouth_etc.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "smile": {
+          "file": "face/three_quarter/mouth_smile.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "grin": {
+          "file": "face/three_quarter/mouth_grin.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "frown": {
+          "file": "face/three_quarter/mouth_frown.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "open_smile": {
+          "file": "face/three_quarter/mouth_open_smile.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "shout": {
+          "file": "face/three_quarter/mouth_shout.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "smirk": {
+          "file": "face/three_quarter/mouth_smirk.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "wavy": {
+          "file": "face/three_quarter/mouth_wavy.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        }
+      }
+    },
+    "side": {
+      "eyes_at": [
+        80,
+        -2
+      ],
+      "brows_at": [
+        84,
+        -46
+      ],
+      "mouth_at": [
+        112,
+        70
+      ],
+      "eyes": {
+        "open": {
+          "file": "face/side/eyes_open.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "half": {
+          "file": "face/side/eyes_half.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "closed": {
+          "file": "face/side/eyes_closed.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "happy": {
+          "file": "face/side/eyes_happy.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "angry": {
+          "file": "face/side/eyes_angry.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "sad": {
+          "file": "face/side/eyes_sad.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "surprised": {
+          "file": "face/side/eyes_surprised.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        }
+      },
+      "pupils": {
+        "art": {
+          "file": "face/side/pupil.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "at": [
+          [
+            2,
+            4
+          ]
+        ],
+        "range": [
+          3,
+          8
+        ]
+      },
+      "brows": {
+        "neutral": {
+          "file": "face/side/brows_neutral.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "raised": {
+          "file": "face/side/brows_raised.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "angry": {
+          "file": "face/side/brows_angry.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "sad": {
+          "file": "face/side/brows_sad.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "worried": {
+          "file": "face/side/brows_worried.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        }
+      },
+      "mouths": {
+        "rest": {
+          "file": "face/side/mouth_rest.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "MBP": {
+          "file": "face/side/mouth_mbp.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "AI": {
+          "file": "face/side/mouth_ai.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "E": {
+          "file": "face/side/mouth_e.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "O": {
+          "file": "face/side/mouth_o.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "U": {
+          "file": "face/side/mouth_u.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "FV": {
+          "file": "face/side/mouth_fv.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "L": {
+          "file": "face/side/mouth_l.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "WQ": {
+          "file": "face/side/mouth_wq.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "etc": {
+          "file": "face/side/mouth_etc.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "smile": {
+          "file": "face/side/mouth_smile.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "grin": {
+          "file": "face/side/mouth_grin.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "frown": {
+          "file": "face/side/mouth_frown.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "open_smile": {
+          "file": "face/side/mouth_open_smile.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "shout": {
+          "file": "face/side/mouth_shout.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "smirk": {
+          "file": "face/side/mouth_smirk.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        },
+        "wavy": {
+          "file": "face/side/mouth_wavy.svg",
+          "pivot": [
+            0,
+            0
+          ]
+        }
+      }
+    }
+  },
+  "hands": {
+    "open": {
+      "front": {
+        "file": "hands/front/open.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          57.6
+        ]
+      },
+      "three_quarter": {
+        "file": "hands/three_quarter/open.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          57.6
+        ]
+      },
+      "side": {
+        "file": "hands/side/open.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          57.6
+        ]
+      }
+    },
+    "relaxed": {
+      "front": {
+        "file": "hands/front/relaxed.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          60.0
+        ]
+      },
+      "three_quarter": {
+        "file": "hands/three_quarter/relaxed.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          60.0
+        ]
+      },
+      "side": {
+        "file": "hands/side/relaxed.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          60.0
+        ]
+      }
+    },
+    "fist": {
+      "front": {
+        "file": "hands/front/fist.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      },
+      "three_quarter": {
+        "file": "hands/three_quarter/fist.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      },
+      "side": {
+        "file": "hands/side/fist.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      }
+    },
+    "point": {
+      "front": {
+        "file": "hands/front/point.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      },
+      "three_quarter": {
+        "file": "hands/three_quarter/point.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      },
+      "side": {
+        "file": "hands/side/point.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      }
+    },
+    "grip": {
+      "front": {
+        "file": "hands/front/grip.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      },
+      "three_quarter": {
+        "file": "hands/three_quarter/grip.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      },
+      "side": {
+        "file": "hands/side/grip.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      }
+    },
+    "thumbs_up": {
+      "front": {
+        "file": "hands/front/thumbs_up.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      },
+      "three_quarter": {
+        "file": "hands/three_quarter/thumbs_up.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      },
+      "side": {
+        "file": "hands/side/thumbs_up.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          48.0
+        ]
+      }
+    },
+    "wave": {
+      "front": {
+        "file": "hands/front/wave.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          57.6
+        ]
+      },
+      "three_quarter": {
+        "file": "hands/three_quarter/wave.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          57.6
+        ]
+      },
+      "side": {
+        "file": "hands/side/wave.svg",
+        "pivot": [
+          0,
+          0
+        ],
+        "grip": [
+          0.0,
+          57.6
+        ]
+      }
+    }
+  },
+  "smear": {
+    "enabled": true,
+    "max_stretch": 1.6,
+    "min_speed": 2600
+  }
+}
