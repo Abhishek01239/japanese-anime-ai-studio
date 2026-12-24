@@ -698,6 +698,7 @@ class Performer:
 
     LIMB_SPEED = 1300.0       # deg/s: peak limb swing while changing state (~43 deg/frame at 30 fps)
     MAX_BLEND = 0.7
+    TURN_SPEED = 5.0          # facing units/s at the blend's peak (the full -1..1 range ~0.4 s)
 
     def _blend_for(self, prev: Beat, b: Beat) -> float:
         """Blend length that keeps limbs under LIMB_SPEED: a small change keeps the
@@ -714,7 +715,11 @@ class Performer:
             _align_fk(z)
             moved = max(abs(getattr(a, k) - getattr(z, k)) for k in
                         ("l_arm", "r_arm", "l_fore", "r_fore", "l_leg", "r_leg", "lean", "head"))
-            dur = moved * _peak_slope(b.ease or resolve_state(b.action).ease) / self.LIMB_SPEED
+            slope = _peak_slope(b.ease or resolve_state(b.action).ease)
+            dur = moved * slope / self.LIMB_SPEED
+            # turning the whole body around (facing -0.8 -> +0.35) swings every limb through
+            # the front view: give it time, or the legs and arms flip across in a frame
+            dur = max(dur, abs(z.turn - a.turn) * slope / self.TURN_SPEED)
             if (a.l_foot is None) != (z.l_foot is None):
                 dur = max(dur, self.FEET_BLEND)   # planted feet fade in/out (Pose.feet_w), never snap
             cache[key] = min(self.MAX_BLEND, dur)
@@ -724,6 +729,7 @@ class Performer:
 
     HOLD_BLEND = 0.3          # seconds for a carrying hand to settle into a new pose
     HOLD_FADE = 0.55          # seconds for a free arm to swing onto a new hold point
+    HOLD_DIP = 110.0          # units a carried hand drops mid-turn (y points down)
 
     def _keep_hold(self, p: Pose, t: float, i: int, b: Beat):
         """A hand that carries something stays on its hold point through any other
@@ -736,6 +742,10 @@ class Performer:
         turning = prev is not None and prev.hold_at is not None and prev.hold_at[0] * goal[0] < 0
         k = (t - b.start) / (self.HOLD_BLEND * (1.6 if turning else 1.0))
         weight = 1.0
+        free = prev is not None and not (prev.side == side and prev.hold_at is not None
+                                         and prev.action not in ("reach", "grab", "chew", "fall"))
+        if free and t - b.start < self.HOLD_FADE:    # a free arm's fade-in runs its own length
+            k = min(k, 0.999)
         if prev is not None and k < 1:
             w = E.ease_in_out_cubic(min(1.0, k))
             if prev.side == side and prev.hold_at is not None \
@@ -748,7 +758,10 @@ class Performer:
                 kf = min(1.0, (t - b.start) / self.HOLD_FADE)
                 weight = max(getattr(p, f"{side}_reach_w"), E.ease_in_out_cubic(kf))
             else:
-                goal = (src[0] + (goal[0] - src[0]) * w, src[1] + (goal[1] - src[1]) * w)
+                # turning around: the hand swings low past the hip instead of cutting a
+                # straight line under the shoulder, where the folded arm's elbow could flip
+                dip = self.HOLD_DIP * math.sin(math.pi * w) if turning else 0.0
+                goal = (src[0] + (goal[0] - src[0]) * w, src[1] + (goal[1] - src[1]) * w + dip)
         setattr(p, f"{side}_reach", goal)
         setattr(p, f"{side}_reach_w", weight)
         setattr(p, f"{side}_hand", "fist")

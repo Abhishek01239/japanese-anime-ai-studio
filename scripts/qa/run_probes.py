@@ -1,6 +1,6 @@
 """QA: run the independent motion / scene / story probes on built Shorts (Agent 7).
 
-    python scripts/qa/run_probes.py                       # all three templates
+    python scripts/qa/run_probes.py                       # every template
     python scripts/qa/run_probes.py --template pizza_heist --report qa_out/
     python scripts/qa/run_probes.py --story my_story.json
 
@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-TEMPLATES = ["pizza_heist", "last_slice", "gift_swap"]
+TEMPLATES = ["pizza_heist", "last_slice", "gift_swap", "cookie_chase"]
 
 
 def build(story: dict, work: str):

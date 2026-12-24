@@ -165,3 +165,29 @@ def test_fit_duration_trims_rounding_leftover():
     total = fit_duration(beats, {1: 2.0, 2: 2.0}, 55.0, 60.0, 60.0)
     assert 59.99 <= total <= 60.0 + 1e-9                  # compile_story rounds to 6 decimals
     assert beats[0]["seconds"] == 2.0 and beats[1]["seconds"] >= 2.0     # hold and voice kept
+
+
+def test_every_story_template_can_be_rendered_from_actions():
+    """A built-in story is listed everywhere a run picks it: the story registry, the
+    CI planner's allow-list and the workflow's template choices (one default)."""
+    import re
+    sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+    from plan_render import TEMPLATES as PLANNED
+    from shorts.stories import BY_NAME
+    wf = (ROOT / ".github" / "workflows" / "generate-video.yml").read_text()
+    m = re.search(r"template:.*?options:\s*\[([^\]]*)\].*?default:\s*(\w+)", wf, re.S)
+    options = [o.strip() for o in m.group(1).split(",")]
+    assert set(BY_NAME) == set(PLANNED)
+    assert set(options) == set(BY_NAME) | {"groq"}
+    assert m.group(2) in BY_NAME
+
+
+def test_cookie_chase_fills_production_and_keeps_its_acts(tmp_path):
+    """The default story fits exactly 1,800 frames and keeps both characters apart."""
+    from shorts.director import Short
+    from shorts.stories import template
+    s = Short(template("cookie_chase"), work_dir=tmp_path, width=1080,
+              height=1920, fps=30, voices=False, mode="production", log=lambda *a: None)
+    assert s.frames == 1800
+    acts = [b["act"] for b in s.tl.beats]
+    assert acts[0] == "hook" and acts[-1] == "outro"

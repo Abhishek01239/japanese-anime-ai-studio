@@ -28,7 +28,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-TEMPLATES = ("last_slice", "gift_swap", "pizza_heist")
+TEMPLATES = ("cookie_chase", "last_slice", "gift_swap", "pizza_heist")
 
 
 def fail(msg: str) -> int:

@@ -21,14 +21,14 @@ SAMPLE_RATE = 48000
 KOKORO_MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx"
 KOKORO_VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin"
 
-EMOTION_SPEED = {
-    "neutral": 1.0, "happy": 1.03, "warm": 0.99, "sad": 0.94,
-    "angry": 1.03, "scared": 1.05, "surprised": 1.04, "excited": 1.05,
-    "determined": 1.02, "curious": 1.0, "calm": 0.97,
+EMOTION_SPEED = {       # cartoon delivery: excited lines rush, sad ones drag
+    "neutral": 1.0, "happy": 1.05, "joyful": 1.08, "warm": 0.99, "sad": 0.88, "tired": 0.9,
+    "angry": 1.08, "scared": 1.12, "surprised": 1.08, "excited": 1.1, "hyper": 1.12,
+    "determined": 1.03, "curious": 1.0, "calm": 0.97,
 }
 KOKORO_BASE_SPEED = 1.1
-KOKORO_MIN_SPEED = 0.9
-KOKORO_MAX_SPEED = 1.18
+KOKORO_MIN_SPEED = 0.88
+KOKORO_MAX_SPEED = 1.18        # Kokoro slurs words above this
 AUDIO_PIPELINE_VERSION = "kokoro-normal-v4-fast"
 
 

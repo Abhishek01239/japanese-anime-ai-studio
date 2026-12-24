@@ -20,8 +20,8 @@ on:
       template:
         description: "Story: a built-in 60 s template, or groq = free Groq writer + critic (GROQ_API_KEY secret)"
         type: choice
-        options: [last_slice, gift_swap, pizza_heist, groq]
-        default: last_slice
+        options: [cookie_chase, last_slice, gift_swap, pizza_heist, groq]
+        default: cookie_chase
       idea:
         description: "Only with template=groq: what the story is about (blank = Groq picks)"
         required: false

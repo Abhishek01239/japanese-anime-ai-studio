@@ -25,6 +25,18 @@ import skia
 
 from animation.rig2d.design import Design
 
+
+def _bend_lerp(thigh_a: float, shin_a: float, thigh_b: float, shin_b: float, t: float) -> float:
+    """Knee bend (shin relative to thigh, in -180..180) blended linearly from a to b.
+
+    Absolute shin angles of two leg answers can sit ~180 degrees apart (mirrored
+    legs, a raised foot); blending them the short way flips direction as the gap
+    crosses 180. The bend itself stays small and unambiguous."""
+    ba = (shin_a - thigh_a + 180.0) % 360.0 - 180.0
+    bb = (shin_b - thigh_b + 180.0) % 360.0 - 180.0
+    return ba + (bb - ba) * t
+
+
 OUTLINE = (38, 30, 40)
 OUT_W = 7.0
 
@@ -223,9 +235,13 @@ class Character:
             hip = (s * hip_w + shift * 0.4, 0.0)
             thigh_a = s * leg
             knee = add(hip, vec(thigh_a, self.thigh))
-            # a bent knee folds the shin back, away from the facing direction
+            # a bent knee folds the shin back, away from the facing direction; near the
+            # front view it folds outward a little. The two blend over |turn| 0.1-0.3, so
+            # the fold never changes side in one frame while the body turns.
             back = -1 if p.turn >= 0 else 1
-            shin_a = thigh_a + back * shin if tz > 0.2 else thigh_a - s * shin * 0.4
+            k = max(0.0, min(1.0, (tz - 0.1) / 0.2))
+            k = k * k * (3 - 2 * k)
+            shin_a = thigh_a + (-s * shin * 0.4) * (1 - k) + back * shin * k
             ankle = add(knee, vec(shin_a, self.shin))
             legs[side] = (hip, knee, ankle, shin_a)
         # keep the lowest foot on the ground
@@ -246,12 +262,12 @@ class Character:
                         kx, ky = leg[1][0] - hip[0], leg[1][1] - hip[1]
                         ang.append(math.degrees(math.atan2(kx, ky)))
                     thigh_a = blend_angle(ang[0], ang[1], w)
-                    shin_a = blend_angle(legs[side][3], ik[side][3], w)
+                    shin_a = thigh_a + _bend_lerp(ang[0], legs[side][3], ang[1], ik[side][3], w)
                     # a foot that travels steps: bend the knee on the way (lifting the foot)
                     # instead of sliding it along the floor; zero at both ends of the blend
                     travel = math.dist(add(legs[side][2], pelvis), add(ik[side][2], ik_pelvis))
                     bend = min(28.0, 0.2 * travel) * math.sin(math.pi * w)
-                    fwd = max(-1.0, min(1.0, p.turn / 0.3))   # soft: no flip as the body turns
+                    fwd = max(-1.0, min(1.0, p.turn / 0.8))   # soft: no flip as the body turns
                     thigh_a += fwd * bend
                     shin_a -= fwd * bend
                     knee = add(hip, vec(thigh_a, self.thigh))
@@ -291,12 +307,17 @@ class Character:
         self.joints = j
         return j
 
-    ELBOW_SWAP = 60.0        # units: elbow heights closer than this blend the two IK answers
+    ELBOW_SWAP = 140.0       # units: elbow heights closer than this blend the two IK answers
+    TURN_LEGS = 0.25         # |turn| at which planted legs reach their full side view
 
     def _arm_ik(self, sh, target):
-        """Arm IK with the elbow on the lower side, like two_bone(..., "down"), but when both
-        answers sit at about the same height (a carried hand crossing in front of the body
-        as the character turns) the elbow swings between them instead of flipping sides."""
+        """Arm IK with the elbow on the lower side, like two_bone(..., "down").
+
+        When both answers sit at about the same height (a carried hand crossing in front
+        of the body as the character turns) the elbow must change sides. In 2D the two
+        answers only meet with the arm straight, so inside that window the arm reaches out
+        toward full length, changes sides where both answers are the same pose, and comes
+        back: no flick, and both bones keep their length."""
         a = two_bone(sh, target, self.upper_arm, self.forearm, 1)
         b = two_bone(sh, target, self.upper_arm, self.forearm, -1)
         x = 0.5 + (b[2][1] - a[2][1]) / (2 * self.ELBOW_SWAP)
@@ -304,17 +325,42 @@ class Character:
             return b[0], b[1]
         if x <= 0.0:
             return a[0], a[1]
-        wb = x * x * (3 - 2 * x)
-        ia = blend_angle(a[0], b[0], wb)
-        elbow = add(sh, vec(ia, self.upper_arm))
-        return ia, math.degrees(math.atan2(target[0] - elbow[0], target[1] - elbow[1]))
+        r = 1.0 - abs(2.0 * x - 1.0)
+        r = r * r * (3 - 2 * r)
+        d = max(1e-6, math.dist(sh, target))
+        full = (self.upper_arm + self.forearm) * 0.9995
+        dd = d + max(0.0, full - d) * r
+        t2 = (sh[0] + (target[0] - sh[0]) * dd / d, sh[1] + (target[1] - sh[1]) * dd / d)
+        sol = two_bone(sh, t2, self.upper_arm, self.forearm, -1 if x >= 0.5 else 1)
+        return sol[0], sol[1]
 
     def _ik_legs(self, p: Pose, hip_w: float, shift: float):
-        """Legs reaching planted ankle targets; knees bend toward the facing side."""
+        """Legs reaching planted ankle targets; knees bend toward the facing side.
+
+        Near the front view (|turn| < `TURN_LEGS`) the legs blend, by angle, between the
+        answers for facing right and facing left, so a body turning around never mirrors
+        both legs in one frame (bone lengths stay exact)."""
+        pelvis = (0.0, p.hip_drop - p.lift)
+        f = p.turn / self.TURN_LEGS
+        if f >= 1.0 or f <= -1.0:
+            return self._ik_side(p, hip_w, shift, 1 if f > 0 else -1, pelvis), pelvis
+        x = (f + 1) / 2
+        w = x * x * (3 - 2 * x)                         # 0 = facing left, 1 = facing right
+        lft = self._ik_side(p, hip_w, shift, -1, pelvis)
+        rgt = self._ik_side(p, hip_w, shift, 1, pelvis)
+        legs = {}
+        for side in ("l", "r"):
+            hip = lft[side][0]
+            ta = [math.degrees(math.atan2(leg[1][0] - hip[0], leg[1][1] - hip[1])) for leg in (lft[side], rgt[side])]
+            thigh_a = blend_angle(ta[0], ta[1], w)
+            shin_a = thigh_a + _bend_lerp(ta[0], lft[side][3], ta[1], rgt[side][3], w)
+            knee = add(hip, vec(thigh_a, self.thigh))
+            legs[side] = (hip, knee, add(knee, vec(shin_a, self.shin)), shin_a)
+        return legs, pelvis
+
+    def _ik_side(self, p: Pose, hip_w: float, shift: float, fwd: int, pelvis) -> dict:
         a, b = self.thigh, self.shin
         ground = a + b
-        fwd = 1 if p.turn >= 0 else -1
-        pelvis = (0.0, p.hip_drop - p.lift)
         legs = {}
         for side, s in (("l", -1), ("r", 1)):
             fx, fh = getattr(p, f"{side}_foot")[:2]
@@ -332,7 +378,7 @@ class Character:
             shin_a = math.degrees(math.atan2(target[0] - knee_abs[0], target[1] - knee_abs[1]))
             ankle = add(knee, vec(shin_a, b))
             legs[side] = (hip, knee, ankle, shin_a)
-        return legs, pelvis
+        return legs
 
     # -- drawing --------------------------------------------------------------
     def draw(self, canvas, p: Pose):

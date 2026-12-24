@@ -258,13 +258,16 @@ def prop_continuity(sp: Sampler, limit_px: float = 90.0) -> Result:
 
 
 def character_overlap(sp: Sampler, min_px: float = 70.0) -> Result:
-    """Two characters' bodies never occupy the same spot (pelvis distance in world px)."""
+    """Two characters' bodies never occupy the same spot on stage (pelvis distance in world px)."""
     det, worst = [], (1e9, 0.0, "")
     names = sp.names
     for i in range(sp.n):
         for a in range(len(names)):
             for b in range(a + 1, len(names)):
-                d = abs(sp.world[names[a]][i]["pelvis"][0] - sp.world[names[b]][i]["pelvis"][0])
+                xa, xb = sp.world[names[a]][i]["pelvis"][0], sp.world[names[b]][i]["pelvis"][0]
+                if sp.s.stage.is_offscreen(sp.xs[names[a]][i]) or sp.s.stage.is_offscreen(sp.xs[names[b]][i]):
+                    continue                  # off stage nobody sees them stand together
+                d = abs(xa - xb)
                 if d < worst[0]:
                     worst = (d, sp.times[i], f"{names[a]}/{names[b]}")
     if worst[0] < min_px:

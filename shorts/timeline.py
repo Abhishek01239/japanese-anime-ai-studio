@@ -279,7 +279,7 @@ def fit_duration(beats: list, voice_need: dict | None, lo: float, hi: float,
     total = time_beats(beats, voice_need)
     target = target if target is not None else hi
     if lo <= total <= hi:
-        return total
+        return _trim_to(beats, voice_need, min(max(target, lo), hi))   # land on the target
     for _ in range(8):
         k = max(0.7, min(1.6, target / max(0.1, total)))
         for bi, b in enumerate(beats):
@@ -289,9 +289,7 @@ def fit_duration(beats: list, voice_need: dict | None, lo: float, hi: float,
         total = time_beats(beats, voice_need)
         if lo <= total <= hi:
             break
-    if not lo <= total <= hi:
-        total = _trim_to(beats, voice_need, min(max(target, lo), hi))
-    return total
+    return _trim_to(beats, voice_need, min(max(target, lo), hi))   # land on the target
 
 
 def _trim_to(beats: list, voice_need: dict, goal: float) -> float:
@@ -314,10 +312,8 @@ def _trim_to(beats: list, voice_need: dict, goal: float) -> float:
     if room <= 0:
         return total
     share = max(-1.0, diff / room) if diff < 0 else diff / room
-    snap = math.floor if diff < 0 else math.ceil    # whole ms, never past the goal's side
-    for bi, s in slack.items():
-        beats[bi]["seconds"] = snap((beats[bi]["seconds"] + s * share) * 1000 + 1e-6 * (diff < 0)
-                                    - 1e-6 * (diff > 0)) / 1000
+    for bi, sl in slack.items():                     # whole ms, rounded down: never past the goal
+        beats[bi]["seconds"] = math.floor((beats[bi]["seconds"] + sl * share) * 1000 + 1e-6) / 1000
     left = math.floor((goal - time_beats(beats, voice_need)) * 1000 + 1e-6) / 1000
     if left > 0:                                    # the ms the rounding gave away
         big = max(slack, key=lambda bi: beats[bi]["seconds"])
@@ -432,7 +428,10 @@ def compile_story(story: dict, fps: int, lines: dict | None = None, mode: str = 
     need = {}
     for (bi, _who), ln in lines.items():
         need[bi] = max(need.get(bi, 0.0), ln["seconds"] + 0.5)
-    if mode == "production" or duration_range:
+    # a preview of a full-length Short is fitted exactly like production (same timeline,
+    # only fewer frames); short test stories keep their own length
+    full = mode == "preview" and time_beats(beats, need) >= 0.8 * PRODUCTION_RANGE[0]
+    if mode == "production" or duration_range or full:
         lo, hi = duration_range or PRODUCTION_RANGE
         total = fit_duration(beats, need, lo, hi, target=min(hi, TARGET_SECONDS))
     else:

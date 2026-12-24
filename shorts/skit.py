@@ -28,7 +28,7 @@ EMOTIONS = ["neutral", "happy", "sad", "angry", "scared", "surprised", "tired", 
 PROPS = ["none", "mug", "broom", "phone", "book", "roller", "hammer", "laptop", "pizza",
          "apple", "money", "gift"]
 WORLD_PROPS = ["table", "chair", "pizza_box", "pizza_slice", "cup", "phone", "laptop",
-               "gift_box", "door", "food", "plate"]
+               "gift_box", "door", "food", "plate", "cookie"]
 SPOTS = ["left", "center", "right", "far_left", "far_right", "offscreen_left", "offscreen_right"]
 LOCATIONS = ["coffee shop", "office", "bedroom", "classroom", "kitchen", "street", "park", "gym",
              "living room", "supermarket"]

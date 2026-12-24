@@ -52,7 +52,7 @@ Run it from Actions → **Generate YouTube Short** → Run workflow.
 | Input | Values | Meaning |
 |---|---|---|
 | `mode` | `production` (default), `preview` | production: 1080×1920, 30 fps, the whole 55–60 s story (60 s = 1,800 frames). preview: 540×960, 15 fps, fast encode |
-| `template` | `last_slice`, `gift_swap`, `pizza_heist`, `groq` | a built-in story, or the free Groq writer + critic (`GROQ_API_KEY` secret) |
+| `template` | `cookie_chase` (default), `last_slice`, `gift_swap`, `pizza_heist`, `groq` | a built-in story, or the free Groq writer + critic (`GROQ_API_KEY` secret) |
 | `idea` | text | only with `groq`: what the story is about |
 | `preview_seconds` | blank or 1–60 | only with `preview`: render just the first N seconds |
 | `shards` | `1` (default) – `4` | runners to split the frames over |

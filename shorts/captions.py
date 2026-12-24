@@ -196,7 +196,10 @@ class CaptionRenderer:
 
 
 class BubbleRenderer:
-    """Speech bubbles that pop in and reveal their words with the voice."""
+    """Speech bubbles that pop in (whole line) while the voice speaks."""
+
+    SIZE = 58          # font size, logical px (the frame is 1080 wide)
+    WRAP = 640         # line width before wrapping
 
     def __init__(self, typeface: skia.Typeface):
         self.tf = typeface
@@ -210,22 +213,22 @@ class BubbleRenderer:
         s = pop * out
         if s <= 0.01:
             return
-        font = skia.Font(self.tf, 50)
+        font = skia.Font(self.tf, self.SIZE)
         words = text.split()
         lines, cur = [], ""
         for w in words:
             test = (cur + " " + w).strip()
-            if font.measureText(test) <= 600 or not cur:
+            if font.measureText(test) <= self.WRAP or not cur:
                 cur = test
             else:
                 lines.append(cur)
                 cur = w
         if cur:
             lines.append(cur)
-        # words revealed in step with the voice line
-        frac = 1.0 if end <= start else max(0.0, min(1.0, (t - start) / (end - start) * 1.15))
-        reveal = math.ceil(frac * len(words)) if t < end else len(words)
-        lh = 62
+        # the whole line pops in at once: a bubble is read at a glance on a phone,
+        # and a word-by-word reveal showed lone words ("I") for most of a short line
+        reveal = len(words)
+        lh = round(self.SIZE * 1.22)
         w = max(font.measureText(l) for l in lines) + 56
         h = lh * len(lines) + 34
         x = max(SIDE_SAFE + w / 2, min(LOGICAL_W - SIDE_SAFE - w / 2, x))

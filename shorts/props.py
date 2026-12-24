@@ -39,11 +39,12 @@ from shorts.sets import CelCanvas, S, P, dark
 # size of each kind in character units (stick figure ≈ 930 units tall)
 SIZES = {"table": (460, 330), "chair": (260, 420), "pizza_box": (300, 46),
          "pizza_slice": (120, 150), "cup": (70, 90), "phone": (60, 110), "laptop": (240, 160),
-         "gift_box": (170, 150), "door": (300, 620), "food": (90, 80), "plate": (200, 24)}
+         "gift_box": (170, 150), "door": (300, 620), "food": (90, 80), "plate": (200, 24),
+         "cookie": (96, 96)}
 FURNITURE = {"table", "chair", "door"}
-FOOD = {"pizza_slice", "food"}
-HELD_ANGLE = {"pizza_slice": -75.0, "food": 0.0}   # times the holder's facing (+1 right)
-HAND_KINDS = {"pizza_slice", "cup", "phone", "food", "gift_box", "laptop", "pizza_box", "plate"}
+FOOD = {"pizza_slice", "food", "cookie"}
+HELD_ANGLE = {"pizza_slice": -75.0, "food": 0.0, "cookie": 0.0}   # times the holder's facing (+1 right)
+HAND_KINDS = {"pizza_slice", "cup", "phone", "food", "cookie", "gift_box", "laptop", "pizza_box", "plate"}
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,7 @@ PROP_SPECS = {
     "pizza_slice": PropSpec(SIZES["pizza_slice"], consumable=True, z=2, held_angle=-75.0,
                             verbs=_HAND + ("consume",)),
     "food": PropSpec(SIZES["food"], grip=(0.0, -40.0), consumable=True, z=2, verbs=_HAND + ("consume",)),
+    "cookie": PropSpec(SIZES["cookie"], grip=(0.0, -48.0), consumable=True, z=2, verbs=_HAND + ("consume",)),
     "cup": PropSpec(SIZES["cup"], grip=(44.0, -50.0), z=2),
     "phone": PropSpec(SIZES["phone"], grip=(0.0, -40.0), z=2),
     "laptop": PropSpec(SIZES["laptop"], grip=(0.0, -8.0), surface=True, z=1),
@@ -419,6 +421,25 @@ def _draw_food(c, st, held=False):
     c.drawRect(skia.Rect(-4, -95, 4, -78), P((110, 80, 50)))
 
 
+def _draw_cookie(c, st, held=False):
+    """A big chocolate-chip cookie (ink outline, chips, bites taken out of the top)."""
+    path = skia.Path()
+    path.addCircle(0, -48, 46)
+    bites = min(3, int(round(st.eaten * 4)))
+    for k in range(bites):                            # round bites around the top edge
+        hole = skia.Path()
+        hole.addCircle(-30 + 30 * k, -96 + 4 * (k % 2), 22)
+        path = skia.Op(path, hole, skia.PathOp.kDifference_PathOp) or path
+    c.drawPath(path, P((214, 150, 72)))
+    c.save()
+    c.clipPath(path, skia.ClipOp.kIntersect, True)
+    c.drawCircle(-10, -40, 40, P((228, 170, 92)))     # baked highlight
+    for dx, dy, r in ((-20, -58, 8), (14, -66, 7), (20, -34, 8), (-14, -26, 7), (2, -48, 6), (-28, -40, 5)):
+        c.drawCircle(dx, dy, r, P((84, 50, 32)))
+    c.restore()
+    c.drawPath(path, S((60, 40, 28), 6))
+
+
 def _draw_plate(c, st, held=False):
     c.drawOval(skia.Rect(-100, -24, 100, 0), P((245, 245, 245)))
 
@@ -426,5 +447,5 @@ def _draw_plate(c, st, held=False):
 DRAW = {"table": _draw_table, "chair": _draw_chair, "pizza_box": _draw_pizza_box,
         "pizza_slice": _draw_slice, "cup": _draw_cup, "phone": _draw_phone,
         "laptop": _draw_laptop, "gift_box": _draw_gift, "door": _draw_door,
-        "food": _draw_food, "plate": _draw_plate}
+        "food": _draw_food, "plate": _draw_plate, "cookie": _draw_cookie}
 PROP_KINDS = sorted(DRAW)

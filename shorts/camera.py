@@ -75,6 +75,7 @@ class CameraPath:
         self.extent = None         # optional extent(name, t) -> (left, right) half-widths
         self.head = None           # optional head(name, t) -> (x, y, radius) in world px
         self.keys: list[CameraKey] = []
+        self._tidy_mode: dict = {}
 
     # -- framing of one shot ---------------------------------------------------------
     def _wide(self, t, xs):
@@ -97,7 +98,62 @@ class CameraPath:
         return Framing(x, top + h * head_frac, zoom)
 
     def target(self, shot, t: float, xs: dict) -> Framing:
-        return self._protect(self._target(shot, t, xs), shot, t, xs)
+        return self._protect(self._tidy(self._target(shot, t, xs), shot, t, xs), shot, t, xs)
+
+    def _tidy(self, f: Framing, shot, t: float, xs: dict) -> Framing:
+        """A shot on one character never cuts another one in half at the frame edge.
+
+        Medium shots take the neighbour in whole when both fit (a two
+        shot, at the planned zoom or down to `TWO_SHOT_MIN`); otherwise, and in close
+        and punch shots, the frame slides (up to `TIDY_MAX` of its width) until the
+        neighbour is clear of it (reaction and punch shots keep their zoom). The choice is made once per shot from where the cast
+        stands when it starts, so the framing never switches mid-shot."""
+        st = self.stage
+        if shot.kind not in ("medium", "close", "reaction", "punch") or shot.focus not in xs \
+                or self.extent is None:
+            return f
+        others = [n for n, x in xs.items() if n != shot.focus and not st.is_offscreen(x)]
+        if not others:
+            return f
+        def span(n):
+            e = self.extent(n, t)
+            return xs[n] - e[0], xs[n] + e[1]
+        fl, fr = span(shot.focus)
+        hw = st.frame_w / 2 / f.zoom
+        key = id(shot)
+        if key not in self._tidy_mode:
+            start = self.positions(shot.start)
+            mode = {}
+            for n in others:
+                if n not in start or st.is_offscreen(start[n]):
+                    continue
+                lo, hi = min(fl, span(n)[0]), max(fr, span(n)[1])
+                both = (hi - lo + 2 * st.margin * st.frame_w)
+                fits = shot.kind == "medium" and \
+                    st.frame_w / both >= self.TWO_SHOT_MIN
+                mode[n] = "include" if fits else "exclude"
+            self._tidy_mode[key] = mode
+        mode = self._tidy_mode[key]
+        cx, zoom = f.cx, f.zoom
+        for n, m in mode.items():
+            if n not in others:
+                continue
+            nl, nr = span(n)
+            if m == "include":
+                lo, hi = min(fl, nl), max(fr, nr)
+                need = hi - lo + 2 * st.margin * st.frame_w
+                zoom = min(zoom, st.frame_w / need)
+                hw = st.frame_w / 2 / zoom
+                cx = max(hi + st.margin * st.frame_w - hw, min(lo - st.margin * st.frame_w + hw, cx))
+            else:
+                pad = st.margin * st.frame_w / zoom
+                left, right = cx - hw, cx + hw
+                if nr > left and nl < right:          # cut by (or inside) the frame
+                    if xs[n] < xs[shot.focus]:
+                        cx = min(cx + (nr + pad - left), cx + self.TIDY_MAX * 2 * hw)
+                    else:
+                        cx = max(cx - (right - (nl - pad)), cx - self.TIDY_MAX * 2 * hw)
+        return Framing(cx, f.cy, zoom)
 
     def _protect(self, f: Framing, shot, t: float, xs: dict) -> Framing:
         """Shift the framing (no zoom change) so the protected faces are inside the frame."""
@@ -151,6 +207,8 @@ class CameraPath:
         return f
 
     SMOOTH_MIN, SMOOTH_MAX, SMOOTH_SPEED = 0.42, 1.3, 4000.0   # s, s, peak screen px / s
+    TWO_SHOT_MIN = 1.0         # a medium shot widens to a two shot down to this zoom
+    TIDY_MAX = 0.3             # share of the frame a shot may slide to clear a neighbour
     REFRAME = 0.8              # s to glide when the cast of a wide shot changes
 
     def transition_dur(self, si: int, xs: dict | None = None) -> float:

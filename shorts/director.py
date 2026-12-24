@@ -132,6 +132,7 @@ class Short:
                 look = next((c.get("look", "") for c in self.skit["characters"]
                              if c["name"] == a["who"]), "")
                 profile = {"name": a["who"], "slug": a["who"].lower(),
+                           "age": 16,          # cartoon cast: the lively young voices
                            "gender_presentation": "female" if any(
                                k in look for k in ("long hair", "bow")) else "male"}
                 wav = self.work / f"line{bi}_{a['who']}.wav"
@@ -379,6 +380,8 @@ class Short:
             if ln.start - 0.1 <= t < ln.end + 0.45 and ln.who in xs:
                 hx, hy, r, _ = self.anchor(ln.who, t, "head")
                 bx = (hx - cx) * zoom + LW / 2
+                if not 0 <= bx <= LW:       # speaker's head out of frame (the camera is still
+                    continue                # on its way): never pin the line on someone else
                 by = (hy - r * 1.25 - cy) * zoom + LH / 2
                 by = max(by, cap_bottom + 260, TOP_SAFE + 220)
                 by = min(by, LH * 0.62)
