@@ -164,7 +164,7 @@ on the board.
 |---|---|
 | **C0 Orchestrator** | `docs/CARTOON_ENGINE_ARCHITECTURE.md`, `docs/CHARACTER_ASSET_SCHEMA.md`, `docs/IMPLEMENTATION_ROADMAP.md`, `docs/CARTOON_AGENT_PROMPTS.md`, `docs/SHARED_INTERFACES.md` §14, `docs/AGENT_TASK_BOARD.md` (C section), `animation/cartoon/__init__.py`, `animation/cartoon/interfaces.py`, `schemas/character.schema.json`, `tests/test_cartoon_interfaces.py` |
 | **C1 Artwork and SVG assets** | `assets/cartoon/**`, `scripts/cartoon/art/**`, `docs/cartoon/ART_GUIDE.md`, `tests/test_cartoon_art.py` |
-| **C2 Rigging and animation** | `animation/cartoon/assets.py`, `animation/cartoon/puppet.py`, `animation/cartoon/views.py`, `scripts/cartoon/check_character.py`, `tests/test_cartoon_rig.py` |
+| **C2 Rigging and animation** | `animation/cartoon/assets.py`, `animation/cartoon/puppet.py`, `animation/cartoon/views.py`, `animation/cartoon/motion.py`, `scripts/cartoon/check_character.py`, `scripts/cartoon/rig_preview.py`, `tests/test_cartoon_rig.py` |
 | **C3 Facial animation and lip-sync** | `animation/cartoon/face.py`, `animation/cartoon/lipsync.py`, `audio/phoneme_timing.py`, `tests/test_cartoon_face.py`, `tests/test_lipsync.py` |
 | **C4 Ink, paint and rendering** | `animation/cartoon/svg_import.py`, `animation/cartoon/inkpaint.py`, `tests/test_cartoon_inkpaint.py` |
 | **C5 Secondary motion, acting and props** | `animation/cartoon/secondary.py`, `animation/cartoon/smear.py`, `animation/cartoon/acting.py`, `animation/cartoon/props_bridge.py`, `tests/test_cartoon_motion.py` |
