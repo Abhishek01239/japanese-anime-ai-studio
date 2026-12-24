@@ -39,6 +39,11 @@ on:
         description: "Speak the lines with the local TTS (shards = 1 only)"
         type: boolean
         default: false
+      style:
+        description: "stick = stick figures; cartoon = cartoon puppets for characters with a package (Max), stick for the rest"
+        type: choice
+        options: [stick, cartoon]
+        default: stick
 
 permissions:
   contents: read
@@ -56,6 +61,7 @@ env:
   PREVIEW_SECONDS: ${{ inputs.preview_seconds }}
   SHARDS: ${{ inputs.shards }}
   VOICES: ${{ inputs.voices }}
+  STYLE: ${{ inputs.style }}
 
 jobs:
   plan:
@@ -80,7 +86,7 @@ jobs:
           GROQ_API_KEY: ${{ inputs.template == 'groq' && secrets.GROQ_API_KEY || '' }}
         run: |
           python scripts/ci/plan_render.py --mode "$MODE" --template "$TEMPLATE" --idea "$IDEA" \
-            --shards "$SHARDS" --preview-seconds "$PREVIEW_SECONDS" --voices "$VOICES" --out plan
+            --shards "$SHARDS" --preview-seconds "$PREVIEW_SECONDS" --voices "$VOICES" --style "$STYLE" --out plan
           python scripts/validate_short_story.py plan/story.json --mode "$MODE"
 
       - name: Upload the plan
@@ -139,9 +145,9 @@ jobs:
           if [ -n "$PREVIEW_SECONDS" ]; then
             # partial preview: the renderer validates exactly the frames it rendered
             python scripts/render_video.py --mode "$MODE" --story plan/story.json \
-              --seconds "$PREVIEW_SECONDS" --out output $voice_flag
+              --seconds "$PREVIEW_SECONDS" --style "$STYLE" --out output $voice_flag
           else
-            python scripts/run_agents.py --mode "$MODE" --story plan/story.json --out output $voice_flag
+            python scripts/run_agents.py --mode "$MODE" --story plan/story.json --style "$STYLE" --out output $voice_flag
           fi
 
       - name: Validate the MP4
@@ -225,7 +231,7 @@ jobs:
         timeout-minutes: 35
         run: |
           python scripts/render_video.py --mode "$MODE" --story plan/story.json \
-            --start "$SHARD_START" --seconds "$SHARD_SECONDS" --name "$SHARD_NAME" --out shards
+            --start "$SHARD_START" --seconds "$SHARD_SECONDS" --name "$SHARD_NAME" --style "$STYLE" --out shards
 
       # only the finished, validated shard travels to the join job (a few MB);
       # frames and temporary segments never leave the runner

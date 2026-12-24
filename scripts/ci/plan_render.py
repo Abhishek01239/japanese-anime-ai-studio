@@ -44,6 +44,7 @@ def main(argv=None) -> int:
     p.add_argument("--shards", default="1")
     p.add_argument("--preview-seconds", default="", help="blank = the whole story")
     p.add_argument("--voices", default="false")
+    p.add_argument("--style", choices=["stick", "cartoon"], default="stick")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--out", default="plan")
     a = p.parse_args(argv)
@@ -95,7 +96,7 @@ def main(argv=None) -> int:
     m = MODES[a.mode]
     story = json.loads(json.dumps(story))        # what the JSON file will hold
     short = Short(story, None, out / "work", width=m["width"], height=m["height"], fps=m["fps"],
-                  voices=False, mode=a.mode, log=lambda *x: None)
+                  voices=False, mode=a.mode, log=lambda *x: None, style=a.style)
     fps = m["fps"]
     frames = short.frames if seconds is None else min(short.frames, int(round(seconds * fps)))
     # a shard needs enough frames for libx264's B-frame delay (see shorts.render.MIN_TAIL)
@@ -104,7 +105,7 @@ def main(argv=None) -> int:
     per = -(-frames // shards)
     ranges = _batches(frames, shards, per)
     check_plan(ranges, 0, frames)
-    plan = {"mode": a.mode, "width": m["width"], "height": m["height"], "fps": fps,
+    plan = {"mode": a.mode, "style": a.style, "width": m["width"], "height": m["height"], "fps": fps,
             "duration": round(short.duration, 3), "frames": frames, "full_frames": short.frames,
             "partial": frames != short.frames, "title": short.skit.get("title", ""),
             "shards": [{"index": i, "name": f"shard_{i:02d}", "start_frame": s, "end_frame": e,
@@ -117,7 +118,7 @@ def main(argv=None) -> int:
     (out / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
     import shutil
     shutil.rmtree(out / "work", ignore_errors=True)
-    log(f"[plan] {a.mode} {m['width']}x{m['height']} @ {fps} fps: {frames} of {short.frames} frames "
+    log(f"[plan] {a.mode} {a.style} {m['width']}x{m['height']} @ {fps} fps: {frames} of {short.frames} frames "
         f"({short.duration:.2f} s story), {len(ranges)} shard(s): "
         + ", ".join(f"{s}-{e - 1}" for s, e in ranges))
     gh = os.environ.get("GITHUB_OUTPUT")

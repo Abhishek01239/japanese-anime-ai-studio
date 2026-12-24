@@ -11,6 +11,15 @@ The director wires the engine together:
 All drawing happens in a logical 1080x1920 frame; other output sizes (the
 540x960 preview) scale the canvas, so a preview frames exactly like the
 production render.
+
+Styles (C6): `style="stick"` (default) is the stick-figure engine, unchanged.
+`style="cartoon"` draws every cast member that has a package in
+`assets/cartoon/<name lower>` as a `CartoonCharacter` (C2-C5: puppet, faces,
+lip-sync, acting, secondary motion, smears), driven by an `ActingPerformer`
+built from the choreographer's beats; anyone without a package stays a stick
+figure. Cartoon figures get a `DrawContext` (pose history, the line they are
+speaking as a `LipSyncTrack`, a stable seed) and hold props on their hand
+art's grip point.
 """
 from __future__ import annotations
 
@@ -39,6 +48,8 @@ from shorts.timeline import compile_story
 
 LW, LH = 1080, 1920
 FONT = "DejaVu Sans"
+STYLES = ("stick", "cartoon")
+CARTOON_ROOT = Path(__file__).resolve().parents[1] / "assets" / "cartoon"
 
 
 def _seed(text: str) -> int:
@@ -53,8 +64,11 @@ class Short:
     def __init__(self, skit: dict, settings=None, work_dir: str | Path = ".",
                  width: int = 1080, height: int = 1920, fps: int = 30, voices: bool = True,
                  mode: str = "production", duration_range: tuple | None = None, log=print,
-                 camera_keys: list | None = None, auto_cues: bool = True):
+                 camera_keys: list | None = None, auto_cues: bool = True, style: str = "stick"):
         from shorts.skit import _clean
+        if style not in STYLES:
+            raise ValueError(f"style must be one of {STYLES}, not {style!r}")
+        self.style = style
         self.skit = _clean(skit)
         self.s, self.log = settings, log
         self.W, self.H, self.fps, self.mode = width, height, fps, mode
@@ -64,8 +78,8 @@ class Short:
         self.seed = _seed(self.skit["title"])
         self.tf = skia.Typeface(FONT, skia.FontStyle.Bold())
         self.names = [c["name"] for c in self.skit["characters"]]
-        self.chars = {c["name"]: StickFigure(Design(name=c["name"]), look=c.get("look", ""))
-                      for c in self.skit["characters"]}
+        self.chars = {c["name"]: self._figure(c) for c in self.skit["characters"]}
+        self.cartoon = {n for n, ch in self.chars.items() if not isinstance(ch, StickFigure)}
         self.depth = {c["name"]: c.get("depth", "main") for c in self.skit["characters"]}
         self.BW, self.BH = int(LW * 1.9), int(LH * 1.1)
         self.ground = self.BH * FLOOR_LINE + (self.BH * (1 - FLOOR_LINE)) * 0.3
@@ -87,8 +101,12 @@ class Short:
                            fps, _seed)
         self.performers = ch.run()
         self._pose_cache: dict = {}
+        self._ctx_cache: dict = {}
+        self.speech = []
         self.world = ch.world
         self.hand_props = ch.hand_props
+        if self.cartoon:
+            self._cartoon_setup()
         self.tl.sounds = sorted(self.tl.sounds + ch.cues.sounds, key=lambda s: s.t)
         self.tl.vfx = self.tl.vfx + ch.cues.vfx
         self.camera = CameraPath(self.tl, self.stage, self._char_box, self._positions, self.seed)
@@ -137,7 +155,11 @@ class Short:
                                k in look for k in ("long hair", "bow")) else "male"}
                 wav = self.work / f"line{bi}_{a['who']}.wav"
                 try:
-                    tts.synthesize(a["say"], wav, assign_voice(profile), emotion=a["emotion"])
+                    if self.style == "cartoon":   # Kokoro phoneme timings for lip-sync (C3)
+                        from audio.phoneme_timing import synthesize_line
+                        synthesize_line(tts, a["say"], wav, assign_voice(profile), a["emotion"])
+                    else:
+                        tts.synthesize(a["say"], wav, assign_voice(profile), emotion=a["emotion"])
                     out[(bi, a["who"])] = {"wav": str(wav), "seconds": wav_duration(wav),
                                            "text": a["say"]}
                 except Exception as e:  # noqa: BLE001
@@ -232,7 +254,11 @@ class Short:
         """World position of a figure's fist (where a held prop sits) and its facing (±1)."""
         pose, x = self.poses(t)[nm]
         j = self.chars[nm].solve(pose)
-        grip = add(j[f"{side}_wrist"], vec(j[f"{side}_fore_a"], 8))
+        if nm in self.cartoon:                # the hand art's grip point (C5 props bridge)
+            from animation.cartoon.props_bridge import grip_point
+            grip = grip_point(self.chars[nm], j, side, pose, self.draw_context(nm, t))
+        else:
+            grip = add(j[f"{side}_wrist"], vec(j[f"{side}_fore_a"], 8))
         wx, wy = self.to_world(nm, x, t, grip)
         return wx, wy, 1 if pose.turn >= 0 else -1
 
@@ -250,6 +276,9 @@ class Short:
             hx, hy, _ = self.hand(nm, side, t)
             return hx, hy, r * 0.6, fd
         hx, hy = self.to_world(nm, x, t, j["head"])
+        if where == "mouth" and nm in self.cartoon:
+            mx, my = self.to_world(nm, x, t, ch.anchor("mouth", j, pose, self.draw_context(nm, t)))
+            return mx, my, r * 0.7, fd
         if where == "mouth":
             return hx + fd * r * 0.5, hy + r * 0.35, r * 0.7, fd
         if where == "body":
@@ -265,7 +294,10 @@ class Short:
         c.translate(x, self.ground)
         c.scale(sc / math.sqrt(s), sc * s)
         c.translate(0, -(ch.thigh + ch.shin + 12))
-        ch.draw(c, pose)
+        if nm in self.cartoon:
+            ch.draw(c, pose, self.draw_context(nm, t))
+        else:
+            ch.draw(c, pose)
         c.restore()
 
     def _character(self, c, nm, t, pose, x):
@@ -290,12 +322,94 @@ class Short:
         prev_x = perf.x_at(max(0.0, t - 0.12))
         vx = (x - prev_x) / 0.12 / max(1e-6, sc)
         ch.hair_swing = max(-1.0, min(1.0, -vx / 1600))
-        if cur.action == "run":                          # motion smear: one faint ghost
+        if cur.action == "run" and nm not in self.cartoon:   # stick motion smear: one ghost
             gp, gx = perf.pose(max(0.0, t - 1 / self.fps))
             c.saveLayer(None, skia.Paint(Alpha=55))
             self._draw_char(c, nm, gp, gx, t)
             c.restore()
         self._draw_char(c, nm, pose, x, t)
+
+    # -- cartoon style (C6) ------------------------------------------------------------
+    def _figure(self, c: dict):
+        """The drawable for a cast member: a cartoon puppet when the style asks for it
+        and a package exists, else the stick figure."""
+        if self.style == "cartoon":
+            pkg = CARTOON_ROOT / (c.get("asset") or c["name"]).lower()
+            if (pkg / "character.json").exists():
+                from animation.cartoon.assets import load_character
+                from animation.cartoon.puppet import CartoonCharacter
+                return CartoonCharacter(load_character(pkg))
+            self.log(f"[cartoon] no package for {c['name']}; stick figure")
+        return StickFigure(Design(name=c["name"]), look=c.get("look", ""))
+
+    def _cartoon_setup(self):
+        """Acting performers (same beats, C5 acting and pose springs) and the speech
+        tracks for lip-sync, built once."""
+        from dataclasses import fields
+        from animation.cartoon import lipsync as L
+        from animation.cartoon.acting import ActingPerformer
+        from animation.rig2d.actions import Performer
+        for nm in self.cartoon:
+            p = self.performers[nm]
+            kw = {f.name: getattr(p, f.name) for f in fields(Performer)}
+            self.performers[nm] = ActingPerformer(**kw, rig=self.chars[nm],
+                                                  grips=lambda t, nm=nm: self._grip_sides(nm, t))
+        for ln in self.tl.lines:              # voiced lines; a silent line keeps the mouth flaps
+            if ln.who in self.cartoon and ln.wav and Path(ln.wav).exists():
+                self.speech.append(L.load_track(ln.who, ln.start, ln.end, ln.wav, self._line_text(ln)))
+        n_real = sum(1 for tr in self.speech if tr.timings)
+        self.log(f"[cartoon] {len(self.cartoon)} cartoon figure(s): {sorted(self.cartoon)}; "
+                 f"{len(self.speech)} speech track(s), {n_real} with phoneme timings")
+
+    def _grip_sides(self, nm: str, t: float) -> set:
+        """Hands of `nm` holding a prop at t, from the prop events alone (no poses: the
+        performer asks this while it is building a pose)."""
+        sides = set()
+        for p in self.world:
+            side = None
+            for ev in p.events:
+                if ev.t > t:
+                    break
+                if ev.kind == "attach":
+                    side = ev.side if ev.who == nm else None
+                elif ev.kind in ("detach", "consume"):
+                    side = None
+            if side:
+                sides.add(side)
+        legacy = next((pr for s, e, pr in self.hand_props.get(nm, []) if s <= t < e), "")
+        if legacy:
+            pose_turn = self.performers[nm].beats[self.performers[nm].beat_at(t)].facing
+            sides.add("l" if pose_turn > 0.05 else "r")
+        return sides
+
+    def speech_at(self, nm: str, t: float):
+        """The `LipSyncTrack` of the line `nm` is speaking at t, or None."""
+        best = None
+        for tr in self.speech:
+            if tr.who == nm and tr.start <= t < tr.end and (best is None or tr.start > best.start):
+                best = tr
+        return best
+
+    def draw_context(self, nm: str, t: float):
+        """The DrawContext of a cartoon figure at t (one per figure and frame)."""
+        key = (nm, round(t, 6))
+        c = self._ctx_cache.get(key)
+        if c is None:
+            from animation.cartoon.interfaces import DrawContext
+            perf, sc = self.performers[nm], self.scale[nm]
+
+            def pose_at(q, perf=perf):
+                q = max(0.0, q)
+                spk = self._speaker(q)
+                sx = self.performers[spk].x_at(q) if spk and spk != nm else None
+                return perf.pose(q, speaker_x=sx)[0]
+            if len(self._ctx_cache) > 16:
+                self._ctx_cache.clear()
+            c = DrawContext(t, self.fps, nm, pose_at, speech=self.speech_at(nm, t),
+                            seed=_seed(nm) % 9973,
+                            extras={"x_at": lambda q, perf=perf, sc=sc: perf.x_at(max(0.0, q)) / sc})
+            self._ctx_cache[key] = c
+        return c
 
     def _vignette(self, c):
         if not hasattr(self, "_vig"):
@@ -444,7 +558,7 @@ class Short:
         return {"title": self.skit["title"], "location": self.skit["location"],
                 "characters": self.names, "duration": round(self.duration, 3),
                 "fps": self.fps, "frames": self.frames, "width": self.W, "height": self.H,
-                "mode": self.mode,
+                "mode": self.mode, "style": self.style, "cartoon": sorted(self.cartoon),
                 "acts": sorted({b.get("act") or "" for b in self.tl.beats} - {""}),
                 "beats": len(self.tl.beats), "shots": len(self.tl.shots),
                 "captions": [c.text for c in self.tl.captions],

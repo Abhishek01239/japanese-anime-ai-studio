@@ -36,6 +36,8 @@ def main(argv=None) -> int:
     p.add_argument("--name", default="youtube_short")
     p.add_argument("--workers", type=int, default=None, help="render processes (default: nproc)")
     p.add_argument("--voices", action="store_true", help="speak lines with the local TTS")
+    p.add_argument("--style", choices=["stick", "cartoon"], default="stick",
+                   help="stick figures (default) or cartoon puppets for cast members with a package")
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--keep-temp", action="store_true")
     p.add_argument("--seconds", type=float, default=None, help="render only this many seconds")
@@ -81,7 +83,7 @@ def main(argv=None) -> int:
     m = MODES[args.mode]
     t0 = time.time()
     short = Short(story, settings, out / "work", width=m["width"], height=m["height"], fps=m["fps"],
-                  voices=args.voices, mode=args.mode, log=log)
+                  voices=args.voices, mode=args.mode, log=log, style=args.style)
     (out / "story.json").write_text(json.dumps(short.skit, indent=2, ensure_ascii=False), encoding="utf-8")
     log(f"timeline: {short.duration:.2f}s, {short.frames} frames, {len(short.tl.beats)} beats, "
         f"{len(short.tl.sounds)} sounds, {len(short.tl.vfx)} effects")

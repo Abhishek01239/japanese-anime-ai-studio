@@ -31,6 +31,8 @@ def main(argv=None) -> int:
     p.add_argument("--seed", type=int, default=None)
     p.add_argument("--voices", action="store_true", help="speak lines with the local TTS")
     p.add_argument("--strict", action="store_true", help="fail when any agent is blocked")
+    p.add_argument("--style", choices=["stick", "cartoon"], default="stick",
+                   help="stick figures (default) or cartoon puppets for cast members with a package")
     a = p.parse_args(argv)
 
     from agents.team import run_team
@@ -45,7 +47,8 @@ def main(argv=None) -> int:
         log_f.flush()
 
     template = a.template if a.template else (None if (a.idea is not None or a.story) else "last_slice")
-    return run_team(out, a.mode, template, a.idea or "", a.story, a.workers, a.seed, a.strict, a.voices, log)
+    return run_team(out, a.mode, template, a.idea or "", a.story, a.workers, a.seed, a.strict, a.voices, log,
+                    style=a.style)
 
 
 if __name__ == "__main__":

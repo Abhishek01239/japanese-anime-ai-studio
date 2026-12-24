@@ -239,7 +239,7 @@ def contact_sheet(video: Path, out: Path, duration: float, n: int = 12) -> Path 
 # --------------------------------------------------------------------------- orchestrator
 def run_team(out: Path, mode: str = "preview", template_name: str | None = None, idea: str = "",
              story_file: str | None = None, workers: int | None = None, seed: int | None = None,
-             strict: bool = False, voices: bool = False, log=print) -> int:
+             strict: bool = False, voices: bool = False, log=print, style: str = "stick") -> int:
     from shorts.director import Short
     from shorts.render import MODES
     from shorts.validate import check
@@ -273,7 +273,7 @@ def run_team(out: Path, mode: str = "preview", template_name: str | None = None,
         settings = load_settings()
     short = board.run(board.task("8 Integration", "compile timeline, choreography, camera"),
                       lambda t: Short(story, settings, out / "work", width=m["width"], height=m["height"],
-                                      fps=m["fps"], voices=voices, mode=mode, log=log))
+                                      fps=m["fps"], voices=voices, mode=mode, log=log, style=style))
     (out / "story.json").write_text(json.dumps(short.skit, indent=2, ensure_ascii=False), encoding="utf-8")
 
     checks = [("1 Animation", "motion QA (joints, props, idle)", lambda t: animation_check(t, short)),

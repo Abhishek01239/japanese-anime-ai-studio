@@ -18,3 +18,7 @@ output/cartoon/**/metrics.json
 output/qa/**/*.json
 output/cartoon/**/.audio_work/
 output/cartoon/**/*.wav
+output/cartoon/benchmark.json
+output/cartoon/bench_work/
+output/cartoon/**/clip_work/
+output/cartoon/**/test_clip.json
