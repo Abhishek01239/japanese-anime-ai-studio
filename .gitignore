@@ -14,3 +14,4 @@ models/
 output/**/*.phonemes.json
 .cache/
 output/cartoon/**/perf.json
+output/cartoon/**/metrics.json
