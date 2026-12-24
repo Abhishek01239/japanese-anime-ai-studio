@@ -196,6 +196,8 @@ message naming the file and the element.
 - **Paint:** `none`, or a hex colour that is a value in `palette`, written
   exactly as `#rrggbb` in lowercase. A colour variant of a character is a
   second palette, never edited SVG.
+- **Paint order:** SVG document order. Later elements cover earlier ones. The
+  role below only chooses how an element is treated, never when it is drawn.
 - **Roles, set with `class`:**
 
   | Class | Use |

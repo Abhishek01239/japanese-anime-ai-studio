@@ -256,8 +256,12 @@ a sub-agent with it. The execution order is at the end.
 >      `SvgSubsetError(name, element, reason)`.
 >    - Use only the stdlib's `xml.etree` (no external entities) and skia.
 > 3. **`inkpaint.bake`:**
->    - fills, then shades (cel shadow), then highlights, then `detail`
->      lines, then `ink` outlines last;
+>    - paint every element in **SVG document order** (later elements cover
+>      earlier ones); the `class` role only chooses the treatment (`ink` is
+>      tapered and boiled, `detail` stays thin, `fill`/`shade`/`highlight`
+>      are plain fills). Do not re-sort by role: a part with several regions
+>      (sleeve over arm, sock over shin) needs its upper region's fill to
+>      cover the lower region's ink;
 >    - `ink` strokes become **tapered** filled shapes: thinner at the open
 >      ends and on long straight runs, `style.taper`, base width
 >      `style.line_width`;
