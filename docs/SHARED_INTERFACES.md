@@ -1,9 +1,11 @@
 # Shared interfaces
 
-Contract version **1.8**, written from the code as it is now. Every agent
+Contract version **2.0**, written from the code as it is now. Every agent
 codes against these definitions. Only the orchestrator changes them: edit
 this file, bump the version, list the affected modules, and add follow-up
 tasks to `AGENT_TASK_BOARD.md`.
+
+Changes in 2.0 (C0, cartoon program): new §14, the cartoon puppet engine. It adds the module contracts of the C agents, the character package format (`cartoon-character/1`, `schemas/character.schema.json`, `docs/CHARACTER_ASSET_SCHEMA.md`), `animation/cartoon/interfaces.py` (views, bones in rig angle convention, parts, hands, eyes, brows, visemes, `DrawContext`, `LipSyncTrack`), and the Kokoro phoneme sidecar (`kokoro-phonemes/1`). §1–13 are unchanged: the stickman path is still the default. Affects: new `animation/cartoon/*`, `audio/phoneme_timing.py`, `assets/cartoon/*`; later (with X-rows) `shorts/director.py`, `audio/tts_engine.py`, the `--style` options and the workflow input.
 
 Changes in 1.1 (Agent 1): `ik.two_bone(..., min_angle=12)` joint limit; transition blend time is derived from limb travel (`Performer._blend_for`); carrying hands keep `hold_at` through non-IK states; blinks are fully shut for ≥ 0.07 s. Affects: `shorts/choreo.py` (it now passes `hold_at`/`side` on walk and hold beats while carrying).
 
@@ -311,3 +313,53 @@ Voice lines are passed to `compile_story` as `{(beat_index, who): {"seconds", "w
   - exits 1 on any problem.
 - **`scripts/ci/summary.py --out output`:** writes the job summary and `::error::` annotations.
 - **Artifact:** `youtube-shorts-video` holds `youtube_short.mp4`, `youtube_short.json`, `story.json`, `validation.json`, `render.log` (plus the agent board and contact sheet).
+
+## 14. Cartoon puppet engine (C program)
+
+The design is in [CARTOON_ENGINE_ARCHITECTURE.md](CARTOON_ENGINE_ARCHITECTURE.md),
+the package format in [CHARACTER_ASSET_SCHEMA.md](CHARACTER_ASSET_SCHEMA.md), and
+the names in `animation/cartoon/interfaces.py`. Never redefine those names: import
+them. All coordinates are rig units (the director has already scaled the canvas),
+and all angles use the rig convention (0 = down, +90 = screen right, 180 = up).
+
+### 14.1 Determinism and state
+- A frame's pixels depend only on (package, `Pose`, `DrawContext`). Nothing is
+  stored between frames. Shards, retries and parallel workers render frames in
+  any order.
+- Motion history (springs, smears, view hysteresis) is read through
+  `ctx.pose_at(t - k/fps)`, then `figure.solve()`. Windows are at most 0.6 s.
+- Caches may hold only things that are the same for every frame: parsed SVG,
+  baked `skia.Picture`s, the loaded package. Key them by the package path and
+  the file modification time.
+
+### 14.2 Module contracts
+| Module (owner) | Contract |
+|---|---|
+| `animation/cartoon/svg_import.py` (C4) | `parse_svg(data: bytes, palette: dict[str, str], name: str) -> SvgArt`. `SvgArt.view_box: skia.Rect`; `SvgArt.shapes: list[Shape]`, where each shape has role (`fill`, `shade`, `highlight`, `ink`, `detail`), `path: skia.Path`, fill and stroke (palette key or None), `width`, `cap`, `join` and `opacity`. Anything outside the v1 subset raises `SvgSubsetError(name, element, reason)`. |
+| `animation/cartoon/inkpaint.py` (C4) | `bake(art: SvgArt, palette: dict[str, str], style: dict) -> PartArt`. `PartArt.bounds: skia.Rect`. `PartArt.draw(canvas, frame: int, far: bool = False)` draws in the art's own coordinates. The line-boil variant is `(frame // 2) % 3` (`BOIL_HOLD` = 2, `BOIL_VARIANTS` = 3; boil 0 means a single variant). `far` applies `style.far_tint`. |
+| `animation/cartoon/assets.py` (C2) | `load_character(path) -> CharacterPackage`. It validates the schema, the SVG subset, palette colours, pivots and chains, and raises `CartoonAssetError` listing every problem. `validate(path) -> list[str]`. `CharacterPackage.manifest: dict`; `CharacterPackage.art(view, kind, name) -> PartArt`, with kind one of `part`, `hand`, `eyes`, `brows`, `mouth` or `pupil`. |
+| `animation/cartoon/puppet.py` (C2) | `CartoonCharacter(Character)`, built as `CartoonCharacter(package, design=None)`. `solve()` is inherited unchanged, with proportions from the package. `draw(canvas, pose, ctx=None)` works with `ctx=None` (no motion history: front hysteresis off, no springs or smears). `view_for(pose, ctx) -> (view, mirrored)`. `anchor(name, joints) -> (x, y)` for `head_top`, `mouth`, `l_grip`, `r_grip` and `feet`. Order inside `draw`: the view, then the parts in z order (with `secondary` offsets and `smear` stretches), the hands at `hand_z`, and the face at head z + 1. |
+| `animation/cartoon/face.py` (C3) | `face_state(pose, ctx) -> FaceState(eyes, brows, mouth, pupil: (x, y))`, using names from `EYE_STATES`, `BROW_STATES`, `VISEMES` and `MOUTH_EXPRESSIONS`. Blinks (`pose.blink` above 0.5 means `closed`, above 0.2 means `half`) override the eye state. While speaking, the viseme overrides the expression mouth. `draw_face(canvas, package, view, state, frame)`: the canvas is already at the head pivot and turned with the head. |
+| `animation/cartoon/lipsync.py` (C3) | `PHONEME_VISEME: dict[str, str]` covers every Kokoro en-us and en-gb phoneme. Stress and length marks and spaces map to "no change". `load_track(who, start, end, wav_path, text) -> LipSyncTrack` reads the sidecar; with no sidecar it builds a track from the WAV envelope and the text. `viseme_at(track, t) -> (viseme, openness 0..1)`: a mouth is held at least 2 frames (at 30 fps), and M/B/P always close fully for at least 1 frame. |
+| `audio/phoneme_timing.py` (C3) | `synthesize_timed(kokoro, text, voice, speed, lang) -> (samples, rate, timings)` and `write_sidecar(wav_path, timings, meta)`, which writes `<wav stem>.phonemes.json` = `{"schema": "kokoro-phonemes/1", "voice", "speed", "lang", "text", "offset", "timings": [[phoneme, start, end], ...]}`, times in seconds from the start of the final WAV. `read_sidecar(wav_path) -> tuple[PhonemeTiming, ...] or None`. |
+| `animation/cartoon/secondary.py` (C5) | `chain_angles(package, view, ctx, joints_at) -> dict[part, degrees]`. `joints_at(t)` returns solved joints. The springs are damped and clamped to `max_angle`. |
+| `animation/cartoon/smear.py` (C5) | `smear_for(package, ctx, joints_at) -> dict[part, (stretch, angle)]`, with stretch between 1 and `smear.max_stretch`. It is empty below `smear.min_speed` or when smears are disabled. |
+| `animation/cartoon/acting.py` (C5) | `hand_shapes(pose, ctx) -> (l_shape, r_shape)` from `HAND_SHAPES`. The default is `POSE_HAND_TO_SHAPE[pose.l_hand]`, otherwise `relaxed`. |
+| `animation/cartoon/props_bridge.py` (C5) | `grip_point(figure, joints, side) -> (x, y)`: the hand art's `grip` transformed to rig units. The director uses it in place of the wrist for held props in cartoon style. |
+| `shorts/director.py` (C6) | `Short(..., style="stick" or "cartoon")`. In cartoon style each cast member gets `CartoonCharacter(load_character("assets/cartoon/<id>"))`; a missing package falls back to `StickFigure` with the log line `[cartoon] no package for <name>; stick figure`. Each frame, every cartoon figure gets `DrawContext(t, fps, who, pose_at, speech, seed)`. |
+
+### 14.3 First-commit stubs
+So that C2 can call the other modules on day one, C3, C4 and C5 each land a first
+commit with the signatures above, returning neutral defaults:
+
+- C3: eyes `open`, brows `neutral`, mouth `rest`, and an empty track.
+- C4: shapes drawn flat, with no taper and no boil.
+- C5: no chain offsets, no smears, and the default hand shapes.
+
+### 14.4 Errors
+- A broken package (schema, subset, colours or missing files) raises
+  `CartoonAssetError`, and the render fails loudly.
+- Missing optional data degrades with a log line, never silently: no phoneme
+  sidecar means envelope lip-sync, and a missing package means a stick figure
+  (P1–P2 only).
+

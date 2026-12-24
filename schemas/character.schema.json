@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Abhishek01239/japanese-anime-ai-studio/schemas/character.schema.json",
+  "title": "Cartoon character package (character.json)",
+  "description": "See docs/CHARACTER_ASSET_SCHEMA.md. Lengths and points are rig units (1 SVG user unit = 1 rig unit). Angles use the rig convention: degrees, 0 = down (+y), 90 = screen right (+x), 180 = up.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "name", "version", "license", "authors", "palette", "views", "face", "hands"],
+  "properties": {
+    "schema": {"const": "cartoon-character/1"},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,31}$"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 40},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "license": {"enum": ["CC0-1.0", "CC-BY-4.0", "original-repo"]},
+    "authors": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "description": {"type": "string", "maxLength": 400},
+    "proportions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "thigh": {"$ref": "#/$defs/length"}, "shin": {"$ref": "#/$defs/length"},
+        "torso": {"$ref": "#/$defs/length"}, "neck": {"$ref": "#/$defs/length"},
+        "head_r": {"$ref": "#/$defs/length"}, "upper_arm": {"$ref": "#/$defs/length"},
+        "forearm": {"$ref": "#/$defs/length"}, "shoulder_w": {"$ref": "#/$defs/length"},
+        "hip_w": {"$ref": "#/$defs/length"}
+      }
+    },
+    "palette": {
+      "type": "object",
+      "required": ["outline", "skin", "skin_shadow"],
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,31}$"},
+      "additionalProperties": {"$ref": "#/$defs/hex"}
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "line_width": {"type": "number", "minimum": 1, "maximum": 20},
+        "taper": {"type": "number", "minimum": 0, "maximum": 1},
+        "boil": {"type": "number", "minimum": 0, "maximum": 4},
+        "far_tint": {"type": "number", "minimum": 0, "maximum": 0.5}
+      }
+    },
+    "views": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["front", "three_quarter", "side"],
+      "properties": {
+        "front": {"$ref": "#/$defs/view"},
+        "three_quarter": {"$ref": "#/$defs/view"},
+        "side": {"$ref": "#/$defs/view"}
+      }
+    },
+    "face": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["front", "three_quarter", "side"],
+      "properties": {
+        "front": {"$ref": "#/$defs/face"},
+        "three_quarter": {"$ref": "#/$defs/face"},
+        "side": {"$ref": "#/$defs/face"}
+      }
+    },
+    "hands": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["open", "relaxed", "fist", "point", "grip", "thumbs_up", "wave"],
+      "properties": {
+        "open": {"$ref": "#/$defs/hand_views"}, "relaxed": {"$ref": "#/$defs/hand_views"},
+        "fist": {"$ref": "#/$defs/hand_views"}, "point": {"$ref": "#/$defs/hand_views"},
+        "grip": {"$ref": "#/$defs/hand_views"}, "thumbs_up": {"$ref": "#/$defs/hand_views"},
+        "wave": {"$ref": "#/$defs/hand_views"}
+      }
+    },
+    "secondary": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/chain"}},
+    "smear": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "max_stretch": {"type": "number", "minimum": 1, "maximum": 2.5},
+        "min_speed": {"type": "number", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "length": {"type": "number", "exclusiveMinimum": 0, "maximum": 2000},
+    "hex": {"type": "string", "pattern": "^#[0-9a-f]{6}$"},
+    "point": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "file": {"type": "string", "pattern": "^[a-z0-9_]+(/[a-z0-9_]+)*\\.svg$"},
+    "art": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "pivot"],
+      "properties": {
+        "file": {"$ref": "#/$defs/file"},
+        "pivot": {"$ref": "#/$defs/point"}
+      }
+    },
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "pivot", "bone", "z"],
+      "properties": {
+        "file": {"$ref": "#/$defs/file"},
+        "pivot": {"$ref": "#/$defs/point"},
+        "bone": {"enum": ["pelvis", "torso", "neck", "head", "l_upper_arm", "r_upper_arm",
+                          "l_forearm", "r_forearm", "l_hand", "r_hand", "l_thigh", "r_thigh",
+                          "l_shin", "r_shin", "l_foot", "r_foot"]},
+        "rest_angle": {"type": "number", "minimum": -180, "maximum": 360},
+        "z": {"type": "integer", "minimum": -100, "maximum": 100},
+        "stretch": {"type": "boolean"}
+      }
+    },
+    "view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts"],
+      "properties": {
+        "parts": {
+          "type": "object",
+          "required": ["head", "torso", "l_upper_arm", "r_upper_arm", "l_forearm", "r_forearm",
+                       "l_thigh", "r_thigh", "l_shin", "r_shin", "l_foot", "r_foot"],
+          "propertyNames": {"pattern": "^(pelvis|neck|torso|head|ears|hair_[a-z0-9_]+|(l|r)_(upper_arm|forearm|thigh|shin|foot)|clothing_[a-z0-9_]+|accessory_[a-z0-9_]+)$"},
+          "additionalProperties": {"$ref": "#/$defs/part"}
+        },
+        "hand_z": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"l": {"type": "integer", "minimum": -100, "maximum": 100},
+                         "r": {"type": "integer", "minimum": -100, "maximum": 100}}
+        }
+      }
+    },
+    "face": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["eyes", "pupils", "brows", "mouths", "mouth_at", "eyes_at", "brows_at"],
+      "properties": {
+        "eyes_at": {"$ref": "#/$defs/point"},
+        "brows_at": {"$ref": "#/$defs/point"},
+        "mouth_at": {"$ref": "#/$defs/point"},
+        "eyes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["open", "half", "closed", "happy", "angry", "sad", "surprised"],
+          "properties": {
+            "open": {"$ref": "#/$defs/art"}, "half": {"$ref": "#/$defs/art"},
+            "closed": {"$ref": "#/$defs/art"}, "happy": {"$ref": "#/$defs/art"},
+            "angry": {"$ref": "#/$defs/art"}, "sad": {"$ref": "#/$defs/art"},
+            "surprised": {"$ref": "#/$defs/art"}
+          }
+        },
+        "pupils": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["art", "at", "range"],
+          "properties": {
+            "art": {"$ref": "#/$defs/art"},
+            "at": {"type": "array", "minItems": 1, "maxItems": 2, "items": {"$ref": "#/$defs/point"}},
+            "range": {"$ref": "#/$defs/point"}
+          }
+        },
+        "brows": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["neutral", "raised", "angry", "sad", "worried"],
+          "properties": {
+            "neutral": {"$ref": "#/$defs/art"}, "raised": {"$ref": "#/$defs/art"},
+            "angry": {"$ref": "#/$defs/art"}, "sad": {"$ref": "#/$defs/art"},
+            "worried": {"$ref": "#/$defs/art"}
+          }
+        },
+        "mouths": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rest", "MBP", "AI", "E", "O", "U", "FV", "L", "WQ", "etc",
+                       "smile", "grin", "frown", "open_smile", "shout", "smirk", "wavy"],
+          "properties": {
+            "rest": {"$ref": "#/$defs/art"}, "MBP": {"$ref": "#/$defs/art"},
+            "AI": {"$ref": "#/$defs/art"}, "E": {"$ref": "#/$defs/art"},
+            "O": {"$ref": "#/$defs/art"}, "U": {"$ref": "#/$defs/art"},
+            "FV": {"$ref": "#/$defs/art"}, "L": {"$ref": "#/$defs/art"},
+            "WQ": {"$ref": "#/$defs/art"}, "etc": {"$ref": "#/$defs/art"},
+            "smile": {"$ref": "#/$defs/art"}, "grin": {"$ref": "#/$defs/art"},
+            "frown": {"$ref": "#/$defs/art"}, "open_smile": {"$ref": "#/$defs/art"},
+            "shout": {"$ref": "#/$defs/art"}, "smirk": {"$ref": "#/$defs/art"},
+            "wavy": {"$ref": "#/$defs/art"}
+          }
+        }
+      }
+    },
+    "hand_art": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "pivot", "grip"],
+      "properties": {
+        "file": {"$ref": "#/$defs/file"},
+        "pivot": {"$ref": "#/$defs/point"},
+        "grip": {"$ref": "#/$defs/point"},
+        "rest_angle": {"type": "number", "minimum": -180, "maximum": 360}
+      }
+    },
+    "hand_views": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["front", "three_quarter", "side"],
+      "properties": {
+        "front": {"$ref": "#/$defs/hand_art"},
+        "three_quarter": {"$ref": "#/$defs/hand_art"},
+        "side": {"$ref": "#/$defs/hand_art"}
+      }
+    },
+    "chain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "parts", "stiffness", "damping"],
+      "properties": {
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
+        "parts": {"type": "array", "minItems": 1, "maxItems": 6,
+                  "items": {"type": "string", "pattern": "^(hair_[a-z0-9_]+|clothing_[a-z0-9_]+|accessory_[a-z0-9_]+|ears)$"}},
+        "stiffness": {"type": "number", "minimum": 0, "maximum": 1},
+        "damping": {"type": "number", "minimum": 0, "maximum": 1},
+        "gravity": {"type": "number", "minimum": 0, "maximum": 5000},
+        "max_angle": {"type": "number", "minimum": 0, "maximum": 90}
+      }
+    }
+  }
+}

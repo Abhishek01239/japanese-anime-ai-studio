@@ -8,7 +8,51 @@ The status column records reality only:
 - `COMPLETED` needs passing tests or a validated render on a recorded commit.
 - Commit is `—` until the work is committed.
 
-Contract version: SHARED_INTERFACES 1.6. Development branch: `claude/optimistic-allen-b2d5fc`.
+Contract version: SHARED_INTERFACES 2.0. Development branch: `claude/optimistic-allen-b2d5fc`.
+
+## Cartoon program (C): stickman to studio-style 2D cutout cartoon
+
+Plan: [IMPLEMENTATION_ROADMAP.md](IMPLEMENTATION_ROADMAP.md). Design: [CARTOON_ENGINE_ARCHITECTURE.md](CARTOON_ENGINE_ARCHITECTURE.md). Contracts: [SHARED_INTERFACES §14](SHARED_INTERFACES.md), [CHARACTER_ASSET_SCHEMA.md](CHARACTER_ASSET_SCHEMA.md). Agent prompts: [CARTOON_AGENT_PROMPTS.md](CARTOON_AGENT_PROMPTS.md).
+
+The C agents are numbered C0–C7 so they don't clash with the stickman program's Agents 0–8 below. File ownership for the C program is the table in CARTOON_ENGINE_ARCHITECTURE §4. Any edit to an old-program file still gets an X-row.
+
+| # | Agent | Status of brief |
+|---|---|---|
+| C0 | Master Architect and Orchestrator | active |
+| C1 | Character Artwork and SVG Assets | prompt written |
+| C2 | Character Rigging and Animation | prompt written |
+| C3 | Facial Animation and Lip-Sync | prompt written |
+| C4 | Ink, Paint and Character Rendering | prompt written |
+| C5 | Secondary Motion, Acting and Props | prompt written |
+| C6 | Integration and Performance | prompt written |
+| C7 | QA and Visual Quality Control | prompt written |
+
+| ID | Task | Owner | Depends on | Status | Evidence / notes | Commit |
+|---|---|---|---|---|---|---|
+| C-P0 | Contracts: architecture, asset schema, roadmap, prompts, SHARED_INTERFACES 2.0 §14, `interfaces.py`, `character.schema.json`, interface tests | C0 | — | COMPLETED | `tests/test_cartoon_interfaces.py` 6 passed; whole suite green (see commit) | this commit |
+| C1a | Max, front view: every part, 7 hands, face (7 eyes, 5 brows, 17 mouths), `character.json` (front art copied into the other views for now), `LICENSE.md`, ART_GUIDE | C1 | C-P0 | NOT_STARTED | | — |
+| C4a | SVG subset importer, `PartArt` bake (tapered ink, boil, far tint), stub first | C4 | C-P0 | NOT_STARTED | | — |
+| C3a | `phoneme_timing.py` sidecar, `PHONEME_VISEME`, `LipSyncTrack`, `viseme_at`, fallback; face stub | C3 | C-P0 | NOT_STARTED | | — |
+| C5a | Stubs: `secondary`, `smear`, `acting`, `props_bridge` (neutral defaults) | C5 | C-P0 | NOT_STARTED | | — |
+| C7a | `docs/CARTOON_QA_PLAN.md`, probe skeleton, review-sheet tool | C7 | C-P0 | NOT_STARTED | | — |
+| C2a | Loader and validator, `check_character.py`, `CartoonCharacter` front view (parts on bones, z order, hands, `anchor`) | C2 | C1a, C4a | NOT_STARTED | | — |
+| C3b | `face.py` on the front view: expressions, blink, pupils, visemes | C3 | C1a, C4a, C3a | NOT_STARTED | | — |
+| C6a | Director `style="cartoon"`, `DrawContext`, speech tracks, TTS sidecar hook (X-row), `--style` options (X-row), `preview_character.py`, `benchmark.py` | C6 | C2a, C3b | NOT_STARTED | | — |
+| C7b | Front-view prototype review: probes plus review sheets; C0 review | C7 | C6a | NOT_STARTED | | — |
+| C1b | Max `three_quarter` and `side` views | C1 | C7b | NOT_STARTED | | — |
+| C2b | View switching with dead band, mirroring, l/r art swap | C2 | C1b | NOT_STARTED | | — |
+| C3c | Face in every view | C3 | C1b | NOT_STARTED | | — |
+| C6b | Full Max preview (turnaround, turn-in-place, 20 s voiced acting clip, 1080p stills) and benchmark | C6 | C2b, C3c | NOT_STARTED | | — |
+| C7c | Max review, then **gate G1: user approval** before any expansion | C7, C0 | C6b | NOT_STARTED | | — |
+| C5b | Secondary chains, smears, hand acting, props bridge | C5 | G1 | NOT_STARTED | | — |
+| C4b | Ink polish: line weight by depth, shade and rim tuning | C4 | G1 | NOT_STARTED | | — |
+| C6c | Performance to the architecture §6 budget, shared bake cache | C6 | C5b | NOT_STARTED | | — |
+| C7d | Motion probes (determinism, smear limits, grips in every view, frame budget), then **gate G2** (cookie_chase preview with cartoon Max) | C7, C0 | C5b, C6c | NOT_STARTED | | — |
+| C1c | Zoe plus a parametric character template | C1 | G2 | NOT_STARTED | | — |
+| C6d | `characters[].asset` story field (X-row, old Agent 2), whole cast in cartoon style | C6 | C1c | NOT_STARTED | | — |
+| C7e | Cast checks, then **gate G3: user approval** | C7, C0 | C6d | NOT_STARTED | | — |
+| C6e | Workflow `style` input (X-row, old Agent 6), Actions production render 1080×1920 / 30 fps / 1,800 frames, voiced | C6 | G3 | NOT_STARTED | | — |
+| C7f | Release validation (`validate_render.py`, cartoon probes), then **gate G4** | C7, C0 | C6e | NOT_STARTED | | — |
 
 ## Agents
 
