@@ -20,8 +20,8 @@ The C agents are numbered C0–C7 so they don't clash with the stickman program'
 |---|---|---|
 | C0 | Master Architect and Orchestrator | active |
 | C1 | Character Artwork and SVG Assets | prompt written |
-| C2 | Character Rigging and Animation | prompt written |
-| C3 | Facial Animation and Lip-Sync | prompt written |
+| C2 | Character Rigging and Animation | first deliverable in review |
+| C3 | Facial Animation and Lip-Sync | first deliverable in review |
 | C4 | Ink, Paint and Character Rendering | prompt written |
 | C5 | Secondary Motion, Acting and Props | prompt written |
 | C6 | Integration and Performance | prompt written |
@@ -32,16 +32,16 @@ The C agents are numbered C0–C7 so they don't clash with the stickman program'
 | C-P0 | Contracts: architecture, asset schema, roadmap, prompts, SHARED_INTERFACES 2.0 §14, `interfaces.py`, `character.schema.json`, interface tests | C0 | — | COMPLETED | `tests/test_cartoon_interfaces.py` 6 passed; whole suite green (see commit) | this commit |
 | C1a | Max, front view: every part, 7 hands, face (7 eyes, 5 brows, 17 mouths), `character.json` (front art copied into the other views for now), `LICENSE.md`, ART_GUIDE | C1 | C-P0 | REVIEW_REQUIRED | Done with all three views at the user's request (C1b folded in). 149 SVGs from `scripts/cartoon/art/max.py`; `tests/test_cartoon_art.py` 301 passed; preview `scripts/cartoon/art/preview_sheet.py` (rig-assembled turnaround + poses). Awaiting gate G1 (user approves Max) | C1 commit |
 | C4a | SVG subset importer, `PartArt` bake (tapered ink, boil, far tint), stub first | C4 | C-P0 | NOT_STARTED | | — |
-| C3a | `phoneme_timing.py` sidecar, `PHONEME_VISEME`, `LipSyncTrack`, `viseme_at`, fallback; face stub | C3 | C-P0 | NOT_STARTED | | — |
+| C3a | `phoneme_timing.py` sidecar, `PHONEME_VISEME`, `LipSyncTrack`, `viseme_at`, fallback; face stub | C3 | C-P0 | REVIEW_REQUIRED | Real Kokoro timings (`Kokoro.create_timed`) through `audio/phoneme_timing.py` (`synthesize_line`: same Kokoro instance, voice, speed and ffmpeg chain as `TTSEngine`, plus `<line>.phonemes.json`; onset check). `animation/cartoon/lipsync.py`: misaki IPA to 10 visemes (8 mouth families), merge, 2-frame hold, M/B/P kept, vowel priority, pauses, transition stretch, brow beats, multi-speaker `speech_for`, envelope fallback only with no sidecar. `tests/test_lipsync.py` 48 passed. The sidecar hook is not yet in `TTSEngine.synthesize` (C6a X-row) | C3 commit |
 | C5a | Stubs: `secondary`, `smear`, `acting`, `props_bridge` (neutral defaults) | C5 | C-P0 | NOT_STARTED | | — |
 | C7a | `docs/CARTOON_QA_PLAN.md`, probe skeleton, review-sheet tool | C7 | C-P0 | NOT_STARTED | | — |
 | C2a | Loader and validator, `check_character.py`, `CartoonCharacter` front view (parts on bones, z order, hands, `anchor`) | C2 | C1a, C4a | REVIEW_REQUIRED | All three views done (C2b folded in). `assets.py` (validate, flat-art stand-in until C4's `inkpaint` lands), `puppet.py`, `views.py`, `motion.py` (`CartoonPerformer`: sit, throw, raise, turn, side-view squat; hair/cap/hand overlap springs), `check_character.py`; `tests/test_cartoon_rig.py` 33 passed; previews from `scripts/cartoon/rig_preview.py`. Found a rig2d bug for Agent 1: `Performer.pose` raises UnboundLocalError when a beat's `blend_in` > `MAX_BLEND` (0.7 s) | C2 commit |
-| C3b | `face.py` on the front view: expressions, blink, pupils, visemes | C3 | C1a, C4a, C3a | NOT_STARTED | | — |
+| C3b | `face.py` on the front view: expressions, blink, pupils, visemes | C3 | C1a, C4a, C3a | REVIEW_REQUIRED | `animation/cartoon/face.py`: 9 expressions (neutral, happy, sad, angry, surprised, confused, scared, excited, suspicious; rig names aliased), blink override, squint, pupil look/bias/tremble, brow lift and speech beats, viseme over expression mouth; `puppet.py` draws through it. `tests/test_cartoon_face.py` 25 passed. Preview `scripts/cartoon/lipsync_preview.py` (10 s, voiced). No squint eye art: squint uses `half` | C3 commit |
 | C6a | Director `style="cartoon"`, `DrawContext`, speech tracks, TTS sidecar hook (X-row), `--style` options (X-row), `preview_character.py`, `benchmark.py` | C6 | C2a, C3b | NOT_STARTED | | — |
 | C7b | Front-view prototype review: probes plus review sheets; C0 review | C7 | C6a | NOT_STARTED | | — |
 | C1b | Max `three_quarter` and `side` views | C1 | C7b | REVIEW_REQUIRED | Delivered with C1a (user asked for all three views at once); C7b review still due | C1 commit |
 | C2b | View switching with dead band, mirroring, l/r art swap | C2 | C1b | REVIEW_REQUIRED | Delivered with C2a: hysteresis, cross-fade only while turning, local flip with l/r art and z swap | C2 commit |
-| C3c | Face in every view | C3 | C1b | NOT_STARTED | | — |
+| C3c | Face in every view | C3 | C1b | REVIEW_REQUIRED | Delivered with C3b: front, three-quarter and side draw from the package anchors (tested in all three) | C3 commit |
 | C6b | Full Max preview (turnaround, turn-in-place, 20 s voiced acting clip, 1080p stills) and benchmark | C6 | C2b, C3c | NOT_STARTED | | — |
 | C7c | Max review, then **gate G1: user approval** before any expansion | C7, C0 | C6b | NOT_STARTED | | — |
 | C5b | Secondary chains, smears, hand acting, props bridge | C5 | G1 | NOT_STARTED | | — |

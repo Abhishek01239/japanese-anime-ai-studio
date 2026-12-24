@@ -33,23 +33,6 @@ from animation.rig2d.rig import Character, Pose
 SWAP = {"l": "r", "r": "l"}
 STRETCH_BONES = {"torso": (0.8, 1.25)}       # parts that follow squash and stretch
 
-# Pose.emotion -> (eyes, brows, expression mouth); C3's face.py replaces this
-EMOTION_FACE = {
-    "neutral": ("open", "neutral", "smile"),
-    "happy": ("open", "raised", "smile"),
-    "joyful": ("happy", "raised", "open_smile"),
-    "excited": ("surprised", "raised", "grin"),
-    "hyper": ("surprised", "raised", "grin"),
-    "sad": ("sad", "sad", "frown"),
-    "tired": ("half", "sad", "rest"),
-    "angry": ("angry", "angry", "frown"),
-    "surprised": ("surprised", "raised", "O"),
-    "scared": ("surprised", "worried", "wavy"),
-    "curious": ("open", "raised", "smirk"),
-    "embarrassed": ("happy", "worried", "wavy"),
-}
-VISEME_OF = {"a": "AI", "o": "O", "e": "E", "m": "MBP"}
-PUPIL_EYES = ("open", "half", "surprised")
 
 
 def _side_of(name: str):
@@ -129,23 +112,9 @@ class CartoonCharacter(Character):
         return shape
 
     def face_state(self, pose: Pose, ctx=None):
-        try:                                   # C3, when it lands
-            from animation.cartoon.face import face_state
-            st = face_state(pose, ctx)
-            return st.eyes, st.brows, st.mouth, st.pupil
-        except ImportError:
-            pass
-        eyes, brows, mouth = EMOTION_FACE.get(pose.emotion, EMOTION_FACE["neutral"])
-        if pose.mouth > 0.12:
-            mouth = VISEME_OF.get(pose.viseme, "AI")
-            if mouth == "AI" and pose.mouth < 0.3:
-                mouth = "etc"
-        if eyes not in ("closed", "happy"):
-            if pose.blink > 0.5:
-                eyes = "closed"
-            elif pose.blink > 0.2:
-                eyes = "half"
-        return eyes, brows, mouth, (pose.eye_x, pose.eye_y)
+        from animation.cartoon.face import face_state
+        st = face_state(pose, ctx)
+        return st.eyes, st.brows, st.mouth, st.pupil
 
     # -- anchors ---------------------------------------------------------------------
     def anchor(self, name: str, joints: dict, pose: Pose | None = None, ctx=None) -> tuple[float, float]:
@@ -264,31 +233,12 @@ class CartoonCharacter(Character):
         self._hand(canvas, j, pose, view, mirrored, side, frame, lag, ctx)
 
     def _draw_face(self, canvas, j, pose, view, mirrored, frame, ctx):
-        pkg = self.package
-        f = pkg.manifest["face"][view]
-        eyes, brows, mouth, (ex, ey) = self.face_state(pose, ctx)
+        """Face at the head pivot, turned with the head (C3's face.py draws it)."""
+        from animation.cartoon import face as F
+        state = F.face_state(pose, ctx)
+        if mirrored:
+            state = F.mirrored(state)
         canvas.save()
         canvas.concat(self.part_matrix(j, "head", {"pivot": [0, 0]}, mirrored))
-        for kind, state, at in (("eyes", eyes, "eyes_at"), ("brows", brows, "brows_at"),
-                                ("mouth", mouth, "mouth_at")):
-            if kind == "brows" and not pkg.has(view, "brows", state):
-                continue
-            e = pkg.entry(view, kind, state)
-            canvas.save()
-            canvas.translate(f[at][0] - e["pivot"][0], f[at][1] - e["pivot"][1])
-            pkg.art(view, kind, state).draw(canvas, frame)
-            canvas.restore()
-            if kind == "eyes" and state in PUPIL_EYES:
-                pe = f["pupils"]
-                rx, ry = pe["range"]
-                look_x = (-ex if mirrored else ex) * rx
-                look_y = max(-1.0, min(1.0, ey)) * ry
-                if state == "half":
-                    look_y = max(look_y, 0.0)          # stay under the lid
-                for px, py in pe["at"]:
-                    canvas.save()
-                    canvas.translate(f[at][0] + px + look_x - pe["art"]["pivot"][0],
-                                     f[at][1] + py + look_y - pe["art"]["pivot"][1])
-                    pkg.art(view, "pupil", "pupil").draw(canvas, frame)
-                    canvas.restore()
+        F.draw_face(canvas, self.package, view, state, frame)
         canvas.restore()
