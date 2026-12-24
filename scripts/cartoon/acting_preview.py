@@ -1,6 +1,6 @@
 """Cartoon acting and secondary motion preview (C5).
 
-    python scripts/cartoon/acting_preview.py [--out output/cartoon/acting] [--no-video]
+    python scripts/cartoon/acting_preview.py [--out output/cartoon/acting] [--no-video] [--portrait]
 
 A 10 s scene with Max: he walks in, notices a gift box on a tree stump (double
 take), freezes (dramatic pause), startles, tiptoes closer, reaches for it with
@@ -8,7 +8,11 @@ anticipation, grabs it, lifts it to look, the box jiggles in his hand and he
 does a big surprise take.
 
 Writes:
-- acting_scene.mp4  the scene, 1280x720 @ 30 fps
+- acting_scene.mp4  the scene, 1280x720 @ 30 fps, with sound (footsteps, reactions,
+                    music; mixed to -14 LUFS by the Shorts mixer)
+- acting_scene_1080x1920.mp4  with --portrait: the same scene framed for Shorts,
+                    the camera following Max
+- soundtrack.wav    the mixed sound
 - keyframes.png     the same moments before (C2's rig alone) and after (C5)
 - smears.png        every smear frame of the scene, close up
 - metrics.json      timings, smear frames, spring settle, prop contact error
@@ -94,7 +98,7 @@ class Scene:
         self.t_attach = ActingPerformer.attach_time(grab) if acting else grab.start + 0.5 * (grab.end - grab.start)
         kw = dict(fps=FPS, scale=1.0, leg=ch.thigh + ch.shin, seed=SEED)
         if acting:
-            self.perf = ActingPerformer("max", self.beats, grips=self._grips, **kw)
+            self.perf = ActingPerformer("max", self.beats, grips=self._grips, rig=self.ch, **kw)
         else:
             self.perf = CartoonPerformer("max", self.beats, **kw)
         self._ctx = {}
@@ -260,10 +264,47 @@ def draw_frame(c, sc: Scene, t: float, captions=True):
 
 
 # ----------------------------------------------------------------------------- outputs
-def video(out: Path, sc: Scene) -> dict:
-    path = out / "acting_scene.mp4"
+def sound_cues(sc: Scene) -> list[tuple[str, float, float]]:
+    """(event, time, volume) for every sound of the scene, timed from the animation:
+    footsteps on the solved foot plants, the rest on the acting beats."""
+    from audio.cues import step_times
+    cues = []
+    for b in sc.beats:
+        if b.action in ("walk", "tiptoe"):
+            name = "step" if b.action == "walk" else "step_sneak"
+            cues += [(name, t, 0.8 if name == "step" else 0.6) for t in step_times(sc.perf, b)]
+    t_snap = next(b for b in sc.beats if b.action == "notice")
+    react = next(b for b in sc.beats if b.action == "react")
+    take = next(b for b in sc.beats if b.action == "take")
+    cues += [("pop", 3.2, 0.9),                                   # the "!" of the double take
+             ("whoosh", react.start + 0.12, 0.7), ("gasp", react.start + 0.18, 0.8),
+             ("click", sc.t_attach, 0.9),                         # the hand closes on the box
+             ("boing", 8.1, 0.7), ("boing", 8.95, 0.6),           # the box jiggles
+             ("whoosh", take.start + 0.22, 0.8), ("vine_boom", 8.75, 0.7)]
+    del t_snap
+    return sorted(cues, key=lambda c: c[1])
+
+
+def soundtrack(out: Path, sc: Scene) -> tuple[Path, dict]:
+    """The scene's sound, through the Shorts mixer (ducked music, -14 LUFS, -1.5 dBTP)."""
+    from audio import shorts_mixer as M
+    from audio.sfx_library import SfxLibrary
+    lib = SfxLibrary(allow_download=False, log=lambda *a: None)
+    trig = [M.Trigger(lib.resolve(n).file, t, v * lib.resolve(n).entry.volume, 1.0, 0.0, True, n)
+            for n, t, v in sound_cues(sc)]
+    music, vol = lib.music("funny", seed=SEED)
+    beds = [M.Bed(music, 0.0, DUR, vol - 4.0, 0.6)]
+    wav = out / "soundtrack.wav"
+    M.mix(trig, [], beds, DUR, wav, out / ".audio_work", lib.mix_config())
+    return wav, {"sounds": len(trig), **M.loudness(wav)}
+
+
+def video(out: Path, sc: Scene, wav: Path | None = None, name: str = "acting_scene.mp4") -> dict:
+    path = out / name
+    audio = ["-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "160k",
+             "-shortest"] if wav else []
     proc = subprocess.Popen([shutil.which("ffmpeg"), "-y", "-loglevel", "error", "-f", "rawvideo",
-                             "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+                             "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", *audio,
                              "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
                              "-movflags", "+faststart", str(path)], stdin=subprocess.PIPE)
     surf = skia.Surface(W, H)
@@ -276,7 +317,20 @@ def video(out: Path, sc: Scene) -> dict:
     ms = (time.perf_counter() - t0) / n * 1000
     proc.stdin.close()
     proc.wait()
-    return {"frames": n, "ms_per_frame_1280x720": round(ms, 1)}
+    return {"frames": n, f"ms_per_frame_{W}x{H}": round(ms, 1)}
+
+
+def portrait(sc: Scene):
+    """Reframe the module for 1080x1920 Shorts: a taller ground line, a bigger Max
+    and a camera that follows him (he walks further than a portrait frame is wide)."""
+    global W, H, GROUND_PX, SC, camera
+    from animation import easing as E
+    W, H, GROUND_PX, SC = 1080, 1920, 1500, 0.95
+
+    def follow(t):
+        k = E.ease_in_out_cubic(max(0.0, min(1.0, (t - 8.4) / 0.9)))
+        return 1.0 + 0.08 * k, sc.x_at(min(max(t, 0.0), 5.9)) + 120
+    camera = follow
 
 
 KEYS = [(3.22, "notice: head snaps back"), (4.45, "react: recoil"), (6.6, "pickup: hover"),
@@ -364,6 +418,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "output" / "cartoon" / "acting"))
     ap.add_argument("--no-video", action="store_true")
+    ap.add_argument("--portrait", action="store_true", help="also render 1080x1920 for Shorts")
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -377,7 +432,12 @@ def main():
     m["smear_parts"] = {str(i): p for i, p in hits}
     m.update(contact_error(after))
     if not a.no_video:
-        m.update(video(out, after))
+        wav, snd = soundtrack(out, after)
+        m["sound"] = snd
+        m.update(video(out, after, wav))
+        if a.portrait:
+            portrait(after)
+            m.update(video(out, after, wav, "acting_scene_1080x1920.mp4"))
     (out / "metrics.json").write_text(json.dumps(m, indent=2))
     for k, v in m.items():
         if k != "smear_parts":

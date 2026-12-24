@@ -52,6 +52,10 @@ ACTING_ACTIONS = ("notice", "pause", "react", "take", "pickup", "inspect", "drop
                   "gesture", "carry")
 PICKUP = {"antic": 0.10, "reach": 0.48, "hover": 0.58, "grip": 0.64, "lift": 0.66}
 PICKUP_SQUAT = 1.6          # squat depth for a pickup, relative to a plain reach
+PICKUP_DROP = 150.0         # hip drop of a full planted squat (units)
+PICKUP_LEAN = 40.0          # forward lean of a full squat (degrees)
+SETTLE_STEP = (0.80, 0.90, 1.0)   # beat fractions: the settle step after a pickup, foot by foot
+STEP_LIFT = 34.0            # how high a settle step lifts the foot (units)
 DROP_AT = 0.12               # share of a drop beat at which the hand opens
 CATCH_AT = 0.62              # share of a catch beat at which the hands close
 THROW_RELEASE = 0.47         # seconds into a throw beat (motion.throw opens the hand)
@@ -209,8 +213,27 @@ def pickup(p, u, dur, fd, side, other, beat, perf):
     # squat deeper than the target's height alone asks: the arm then reaches it bent,
     # with room to hover above it and come down
     crouch = min(1.0, _low(tgt, w) * PICKUP_SQUAT) * (1 - E.ease_in_out_cubic(_seg(un, L, 0.92)))
-    _crouch(p, crouch, fd)
-    side_squat(p)                                  # a turned body squats, knees forward
+    stance = perf.stance(p.turn, beat) if hasattr(perf, "stance") else None
+    if stance is not None:
+        # feet planted on the idle stance; the hips drop and the knees bend over them
+        # (posed leg angles would carry the feet forward and slide them back on the lift)
+        # ... and after the lift a settle step, one foot then the other, onto the idle
+        # stance, so the next standing beat starts where the feet already are
+        end = perf.idle_stance(p.turn)
+        order = sorted((0, 1), key=lambda i: stance[i][0] - end[i][0])   # the back foot first
+        feet = list(stance)
+        for n, i in enumerate(order):
+            k = E.ease_in_out_cubic(_seg(un, SETTLE_STEP[n], SETTLE_STEP[n + 1]))
+            x0, x1 = stance[i][0], end[i][0]
+            feet[i] = (x0 + (x1 - x0) * k, STEP_LIFT * math.sin(math.pi * k) * min(1.0, abs(x1 - x0) / 20), 0.0)
+        p.l_foot, p.r_foot = feet
+        p.feet_w = 1.0
+        p.hip_drop = PICKUP_DROP * crouch
+        p.lean += fd * PICKUP_LEAN * crouch
+        p.head += fd * 8 * crouch
+    else:                                          # no rig to plant on: posed squat
+        _crouch(p, crouch, fd)
+        side_squat(p)                              # a turned body squats, knees forward
     p.lean += fd * (-4 * antic + 3 * w * (1 - lift)) - fd * 4 * _bump(un, 0.8, 1.0)
     p.head += fd * (5 * w * (1 - lift)) - fd * 3 * antic
     p.eye_x = 0.7 * fd
@@ -333,6 +356,36 @@ class ActingPerformer(CartoonPerformer):
     pose-level springs off (for comparisons)."""
     grips: object = None
     secondary: bool = True
+    rig: object = None          # the figure (its solve): squats keep the feet planted
+
+    def stance(self, turn: float, beat=None):
+        """IK foot targets for standing still at `turn`: where the feet are as `beat`
+        starts (the end of the previous beat), put down on the floor; with no previous
+        beat, the idle stance. A squat planted on these never skates."""
+        if self.rig is None:
+            return None
+        key = ("stance", round(turn, 3), id(beat))
+        if key not in self._cache:
+            i = next((k for k, b in enumerate(self.beats) if b is beat), None)
+            if i:                                     # the previous beat's last pose
+                prev = self.beats[i - 1]
+                q = self.action_pose(prev.action, beat.start, prev)
+            else:
+                q = Pose(turn=turn)
+            j = self.rig.solve(q)
+            fwd = 1 if turn >= 0 else -1
+            self._cache[key] = tuple((fwd * j[f"{s}_ankle"][0], 0.0, 0.0)
+                                     for s in ("l", "r"))
+        return self._cache[key]
+
+    def idle_stance(self, turn: float):
+        """IK foot targets of the idle legs at `turn` (where a standing beat puts them)."""
+        key = ("idle_stance", round(turn, 3))
+        if key not in self._cache:
+            j = self.rig.solve(Pose(turn=turn))
+            fwd = 1 if turn >= 0 else -1
+            self._cache[key] = tuple((fwd * j[f"{s}_ankle"][0], 0.0, 0.0) for s in ("l", "r"))
+        return self._cache[key]
 
     def __post_init__(self):
         super().__post_init__()

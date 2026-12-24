@@ -12,7 +12,29 @@ The review used 13 probes, a 1080×1920 / 30 fps QA render of the acting scene,
 `validate_render.py` on every MP4, and eight sheets reviewed by eye
 (`docs/qa/cartoon/c7/`).
 
-## Verdict
+## Re-review after the blocking fixes
+
+Re-run of `scripts/qa/cartoon_review.py` after the fixes for Q2, Q3 and Q4.
+
+| ID | Was | Now |
+|---|---|---|
+| Q2 | HIGH: feet skate 135 px in the pickup | **Fixed.** C5 `pickup` now plants the feet by IK where the previous beat left them; the squat is a hip drop over bent knees. After the lift, a settle step (one lifted foot, then the other) moves the feet onto the idle stance. Worst slide in the acting scene: **23 px**, all of it in beat blends owned by C2 (Q5). The new test `test_pickup_with_a_rig_keeps_the_feet_planted` checks the feet stay planted, that every moving foot is lifted, and that the feet end on the idle stance. |
+| Q3 | HIGH: `validate_render` crashes on silent audio | **Fixed** (board X23). `shorts_mixer.loudness` parses `-inf`, so a silent track is reported as `MEDIUM silences`. New test `test_loudness_of_digital_silence`. |
+| Q4 | HIGH: the 10 s preview is silent and 1280×720 | **Fixed.** `acting_preview.py` now mixes a soundtrack through the Shorts mixer: footsteps on the solved foot plants (checked within a frame of the heel contacts), pop, whoosh, gasp, the grip click, jiggle boings and the take's boom, plus ducked music. Measured **−14.1 LUFS, −1.8 dBTP, no clipping**. `--portrait` also writes `acting_scene_1080x1920.mp4`, which **passes `validate_render.py --mode production --partial --frames 300` with no issues**: 1080×1920, h264 High, yuv420p, 30/1, 300 frames, 10.000 s, faststart, AAC, A/V drift 0.0 s. |
+| Q1 | CRITICAL: no cartoon path in the production pipeline | **Open** (C6). The preview script now produces a valid voiced 1080×1920 file. The director, renderer and workflow still cannot. |
+
+| Gate | Status now |
+|---|---|
+| G1 | Conditional: user approval needed. Q10 and Q11 are open (MEDIUM). |
+| G2 | **Passes on the acting scene: no HIGH defects left.** Q5, Q6 and Q9 are open (MEDIUM). |
+| G3 | Conditional: user approval needed. Q7 and Q8 are open (MEDIUM). |
+| G4 | **Still rejected.** Only Q1 remains, but it is critical: the file has to come from the production pipeline, not a preview script. |
+| G5 | Blocked by Q1. |
+
+**Production is still not approved:** 1 critical defect (Q1) is open; there are
+no high-severity defects left.
+
+## Verdict (first review)
 
 | Gate | Status | Why |
 |---|---|---|

@@ -211,6 +211,16 @@ class MixerTest(unittest.TestCase):
             self.assertLessEqual(lr["true_peak"], -1.0, (name, lr))
             self.assertAlmostEqual(M.probe_duration(out / "mix.wav"), 7.0, places=2)
 
+    def test_loudness_of_digital_silence(self):
+        """A silent track measures as silence (-inf peak), not a crash (C7 finding Q3)."""
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "silent.wav"
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                            "anullsrc=r=48000:cl=stereo", "-t", "2", str(f)], check=True)
+            lr = M.loudness(f)
+            self.assertEqual(lr["true_peak"], float("-inf"))
+            self.assertLessEqual(lr["integrated"], -70.0)
+
     def test_sounds_start_on_time(self):
         tr = [M.Trigger(self.lib.resolve("pop").file, t) for t in (0.75, 2.333, 4.1)]
         out, _ = self.run_mix("sync", tr, [], 5.0)

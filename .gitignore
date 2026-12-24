@@ -16,3 +16,5 @@ output/**/*.phonemes.json
 output/cartoon/**/perf.json
 output/cartoon/**/metrics.json
 output/qa/**/*.json
+output/cartoon/**/.audio_work/
+output/cartoon/**/*.wav

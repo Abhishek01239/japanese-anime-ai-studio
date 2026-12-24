@@ -230,9 +230,15 @@ def loudness(path: Path) -> dict:
     r = _run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af",
               "ebur128=peak=true", "-f", "null", "-"], "scanning loudness")
     summ = r.stderr[r.stderr.rfind("Summary:"):]
-    get = lambda pat: float(re.search(pat, summ).group(1))  # noqa: E731
-    return {"integrated": get(r"I:\s+(-?[\d.]+) LUFS"), "lra": get(r"LRA:\s+(-?[\d.]+) LU"),
-            "true_peak": get(r"Peak:\s+(-?[\d.]+) dBFS")}
+
+    def get(pat):
+        m = re.search(pat, summ)
+        if m is None:
+            raise RuntimeError(f"ebur128 summary has no match for {pat!r}")
+        return float(m.group(1))       # "-inf" (digital silence) parses as -inf
+    num = r"(-?(?:inf|[\d.]+))"
+    return {"integrated": get(rf"I:\s+{num} LUFS"), "lra": get(rf"LRA:\s+{num} LU"),
+            "true_peak": get(rf"Peak:\s+{num} dBFS")}
 
 
 def silences(path: Path, min_sec: float = 1.5, floor_db: float = -50.0) -> list[tuple[float, float]]:

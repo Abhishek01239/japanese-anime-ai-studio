@@ -283,6 +283,35 @@ def test_pickup_reaches_grips_and_lifts(ch):
     assert math.dist(end["l_wrist"], b.hold_at) < 35             # lifted to hold_at
 
 
+def test_pickup_with_a_rig_keeps_the_feet_planted(ch):
+    """C7 Q2: the squat bends the knees over planted feet (no skating on the lift)."""
+    b = Beat(1, 3, "pickup", "curious", facing=0.8, side="l", target=(190, 205), hold_at=(90, 10))
+    p = perf([Beat(0, 1, "idle", facing=0.8), b, Beat(3, 4, "idle", facing=0.8)], rig=ch)
+    feet = []
+    for k in range(int(1.35 * FPS), int(2.58 * FPS)):       # the squat, grip and lift
+        j = ch.solve(p.pose(k / FPS)[0])
+        feet.append((j["l_ankle"][0], j["r_ankle"][0]))
+    for side in (0, 1):
+        xs = [f[side] for f in feet]
+        assert max(xs) - min(xs) < 6.0                            # units: under 6 px at 1080x1920
+    # the settle step: a foot that moves is off the floor; it ends on the idle stance
+    prev = None
+    for k in range(int(2.58 * FPS), int(3.0 * FPS)):
+        j = ch.solve(p.pose(k / FPS)[0])
+        cur = {s: j[f"{s}_ankle"] for s in "lr"}
+        if prev:
+            for s in "lr":
+                if abs(cur[s][0] - prev[s][0]) > 3.0:
+                    assert cur[s][1] < 335 - 3 or prev[s][1] < 335 - 3, (k, s)
+        prev = cur
+    idle = ch.solve(Pose(turn=0.8))
+    end = ch.solve(p.pose(2.999)[0])
+    assert abs(end["l_ankle"][0] - idle["l_ankle"][0]) < 2 and abs(end["r_ankle"][0] - idle["r_ankle"][0]) < 2
+    j = ch.solve(p.pose(1 + 0.64 * 2)[0])
+    assert j["pelvis"][1] > 80                                    # still a real squat
+    assert math.dist(j["l_wrist"], b.target) < 45
+
+
 # ----------------------------------------------------------------------------- props
 def moving_hand(who, side, t):
     return 100 + 80 * math.sin(t * 2.0), -50 + 30 * math.cos(t * 3.0), 1
@@ -389,3 +418,24 @@ def test_first_deliverable_scene(scene):
         last = i
     assert max(runs) <= SM.MAX_RUN
     assert len(frames) < 0.1 * scene.DUR * scene.FPS             # brief: under 10% of frames
+
+
+def test_scene_sounds_follow_the_animation(scene):
+    sc = scene.Scene(True)
+    cues = scene.sound_cues(sc)
+    assert [t for _, t, _ in cues] == sorted(t for _, t, _ in cues)
+    assert all(0 <= t < scene.DUR for _, t, _ in cues)
+    names = {n for n, _, _ in cues}
+    assert {"step", "step_sneak", "click", "boing", "vine_boom"} <= names
+    assert any(abs(t - sc.t_attach) < 1e-6 for n, t, _ in cues if n == "click")   # on the grip
+    for n, t, _ in cues:                                          # a step sounds on a planted foot
+        if n == "step":
+            a = ch_ankles(sc, t)
+            b = ch_ankles(sc, t + 2 / scene.FPS)
+            assert min(abs(a[0] - b[0]), abs(a[1] - b[1])) < 8.0
+
+
+def ch_ankles(sc, t):
+    j = sc.ch.solve(sc.pose(t))
+    x = sc.x_at(t)
+    return x + j["l_ankle"][0], x + j["r_ankle"][0]

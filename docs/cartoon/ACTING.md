@@ -46,7 +46,7 @@ anticipation, the action with overshoot, and follow-through.
 | `pause` | Dramatic pause: the last pose held, alive (a slow drift, breath), with no blink. |
 | `react` | Startle: a dip, a recoil back with a little hop and the hands at the chest, then settling to curious. |
 | `take` | Surprise take: a crouch, a pop up and back with the arms flung out, a tremble in the hold, then a settle. |
-| `pickup` | Anticipation, then a reach while squatting, a hover, the grip closing (`attach_time`), and a lift with overshoot. |
+| `pickup` | Anticipation, then a reach while squatting, a hover, the grip closing (`attach_time`), and a lift with overshoot. With `rig=` the feet stay planted by IK (the hips drop over bent knees), and a settle step after the lift ends on the idle stance. |
 | `inspect` | The prop held up, the head tilted, the eyes on it. |
 | `drop`, `catch`, `carry` | A release with a flick (`release_time`), a catch with the arm giving (`catch_time`), and a walk with the prop held. |
 | `gesture` | Picked by emotion: thumbs up (happy), fist shake (angry), hands to chest (sad), hands up (scared), hands to cheeks (surprised), shrug (curious). |
@@ -121,4 +121,6 @@ Writes to `output/cartoon/acting/`:
 - `acting_scene.mp4`: the 10 s scene;
 - `keyframes.png`: before (C2's rig alone) and after (C5);
 - `smears.png`;
-- `metrics.json`.
+- `metrics.json`;
+- `soundtrack.wav`: footsteps on the foot plants, reaction sounds and ducked music, at −14 LUFS;
+- with `--portrait`, `acting_scene_1080x1920.mp4` for Shorts.

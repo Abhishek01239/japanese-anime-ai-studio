@@ -11,7 +11,8 @@ What it does (nothing here changes an engine module):
 2. Runs `qa/cartoon_probes.py` on them.
 3. Renders the acting scene again at 1080x1920 / 30 fps (portrait framing,
    camera following Max) as `acting_1080x1920.mp4`, and runs
-   `scripts/qa/validate_render.py` on it and on the existing previews.
+   `scripts/qa/validate_render.py` on it and on the existing previews (the
+   voiced 1080x1920 one comes from `acting_preview.py --portrait`).
 4. Writes review sheets (contact sheets, joint crops, turnaround, run cycle,
    mouth close-ups) and `cartoon_review.json`.
 """
@@ -282,8 +283,9 @@ def main():
         except Exception as e:               # a validator crash is a finding, not a stop
             return {"file": str(f), "ok": False, "crash": f"{type(e).__name__}: {e}",
                     "issues": [{"severity": "HIGH", "area": "validator", "message": f"validate_render crashed: {e!r}"}]}
-    tech = {"acting_1080x1920": validate(path, frames=300)}
-    for name, f in (("acting_preview_1280x720", ROOT / "output/cartoon/acting/acting_scene.mp4"),
+    tech = {"qa_render_1080x1920_silent": validate(path, frames=300)}
+    for name, f in (("acting_preview_1080x1920", ROOT / "output/cartoon/acting/acting_scene_1080x1920.mp4"),
+                    ("acting_preview_1280x720", ROOT / "output/cartoon/acting/acting_scene.mp4"),
                     ("lipsync_preview_1280x720", ROOT / "output/cartoon/lipsync/lipsync_preview.mp4")):
         if f.exists():
             tech[name] = validate(f)
